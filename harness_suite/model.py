@@ -12,7 +12,7 @@ from .evidence import Run, Served
 from .fixture import DESCRIPTION, marker
 from .messages import Call, Error, Reply, Request, Result
 from .provider import Exchange
-from .recipe import MODELS, render
+from .recipe import render
 from .script import AUX, TASK, Step, Use
 
 ASK_SUMMARY = re.compile(
@@ -74,7 +74,6 @@ class Model:
             for n, steps in enumerate(scenario.scripts())
         ]
         self.launch_tracks = [launch.track for launch in scenario.launches()]
-        self.models = set(MODELS)  # The engine adds the models that launches pick.
         self.routed: dict[str, str] = {}  # By MCP server.
         self.issued: set[str] = set()  # Every call the model sent.
         self.asides = 0  # Side requests answered: each reply has its own tag.
@@ -85,11 +84,12 @@ class Model:
 
     def respond(self, exchange: Exchange) -> Reply | Error:
         request = exchange.request
-        if (overflow := self.scenario.overflow(request)) is not None:
-            exchange.kind = "over-window"
-            return overflow
         task, why = self.classify(request, self.track(exchange.launch))
         exchange.notes["why"] = why
+        if (overflow := self.scenario.overflow(request)) is not None:
+            exchange.kind = "over-window"
+            exchange.notes["task"] = task
+            return overflow
         if not task:
             exchange.kind = "aux"
             return self.scenario.aside(exchange, self)
@@ -98,12 +98,11 @@ class Model:
 
     def classify(self, request: Request, track: Track) -> tuple[bool, str]:
         """Whether a request is the agent's main loop, and why."""
-        if request.model not in self.models:
-            return False, f"model {request.model}"
-        if not request.tools:
-            return False, "no tools"
-        if request.parameters.get("tool_choice") in ("none", {"type": "none"}):
-            return False, "tool_choice none"
+        if self.scenario.uses_tools(self.scenario.variant):
+            if not request.tools:
+                return False, "no tools"
+            if request.parameters.get("tool_choice") in ("none", {"type": "none"}):
+                return False, "tool_choice none"
         last = request.last
         if last is None:
             return False, "no messages"

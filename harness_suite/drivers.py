@@ -137,7 +137,6 @@ class Driver:
         if launch.broken_file:
             prepared = replace(prepared, files=broken(prepared.files))
             record.broken = next((path for path, _, mode in prepared.files if mode == "replace"), None)
-        self.model.models.add(prepared.model)
         sandbox.write(variables["prompt_file"], launch.prompt, False)
         for path, text, mode in prepared.files:
             if mode == "merge":

@@ -31,10 +31,17 @@ class Model(Scenario):
 
     @check(REQUIRED)
     def exact(self, run):
-        models = {e.request.model for e in run.exchanges if e.request}
-        if MODEL_IDS[self.variant] in models:
+        # Model routing can classify a real task sent to the wrong model as auxiliary.
+        models = {
+            e.request.model
+            for e in run.exchanges
+            if e.request and (last := e.request.last) and last.role == "user" and PROMPT in last.text
+        }
+        if not models:
+            return skipped(f"No request carried the probe prompt. {run.exit_detail()}".strip())
+        if models == {MODEL_IDS[self.variant]}:
             return passed()
-        return failed("wrong model", f"The provider received {sorted(m or '' for m in models)}.")
+        return failed("wrong model", f"The probe reached model IDs {sorted(m or '' for m in models)}.")
 
 
 TEXTS = {
