@@ -482,27 +482,33 @@ def kept(text: str, token: str) -> tuple[str, str]:
 
 class Unicode(Scenario):
     id = "tools.unicode"
-    title = "Text the agent cuts or passes on stays valid Unicode"
+    title = "Text the agent passes on stays valid Unicode"
     description = (
-        "The fixture returns 1 MiB of emoji text. Cutting it by UTF-16 units can leave half of a surrogate pair."
-        " The provider checks that the returned result contains only valid Unicode."
+        "The MCP server returns text with half of a surrogate pair, as a server"
+        " that cuts a string by UTF-16 units sends it: valid JSON, but not valid"
+        " Unicode. The real APIs reject a request that holds it, so the agent"
+        " should replace it, and the rest of the text must reach the model."
     )
     tools = True
-    variants = ("cut",)
+    sources = ("mcp",)
+    variants = ("half-pair",)
     provokes = ("text",)
 
     def settled(self, run):
         return bool(run.step_result(0, anywhere=True))
 
     def script(self):
-        return [use(Use("text", size=1_048_576, style="unicode")), DONE]
+        return [use("lone-surrogate"), DONE]
 
     @check(REQUIRED)
     def valid(self, run):
         if not run.served:
             return skipped("The call was never served.")
-        if not run.step_result(0, anywhere=True):
-            return failed("no result", "The result never reached the model.", absent=True)
+        results = run.step_result(0, anywhere=True)
+        if not results:
+            return failed("no result", f"The result never reached the model. {run.exit_detail()}".strip(), absent=True)
+        if f"SUITE_HALF_{run.tokens(0)[0]}" not in results[0].text:
+            return failed("text lost", f"The result: {results[0].text[:80]!r}")
         return passed()
 
 

@@ -205,8 +205,8 @@ How tool calls and their results travel between the model and any tool.
 - [x] `tools.reused-id` The model reuses a call ID from an earlier turn.
 - [x] `tools.call-ids` Results come back under call IDs of any shape: long,
   or with punctuation.
-- [x] `tools.unicode` Text the agent cuts or passes on stays valid Unicode:
-  no request holds half of a surrogate pair.
+- [x] `tools.unicode` Text the agent passes on stays valid Unicode: no
+  request holds half of a surrogate pair from a tool.
 
 ### 6.3 Side effects and failures
 
