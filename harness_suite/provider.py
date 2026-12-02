@@ -100,7 +100,7 @@ class Provider:
         # Closing waits for every handler, so the evidence is final when judged.
         self.server.daemon_threads = False
         self.server.block_on_close = True
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
 
     @property
     def url(self) -> str:

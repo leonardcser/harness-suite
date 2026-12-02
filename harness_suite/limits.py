@@ -102,7 +102,7 @@ def enter() -> None:
 TYPICAL_AGENT = 1024**3  # Bytes a running agent uses, with room to spare: most use half.
 MEMORY_START = 0.6  # Share of the slice's cap that agents may use when a case starts.
 CPU_STALL = 0.3  # Share of time some task waits for a core, above which no case starts.
-CPU_SAMPLE = 0.25  # Seconds over which `wait_for_room` measures.
+CPU_SAMPLE = 0.25  # Seconds between the checks of `wait_for_room`.
 JOBS_PER_CORE = 2
 
 
@@ -116,14 +116,14 @@ def jobs() -> int:
     return max(1, most)
 
 
-def cpu_stalled() -> int | None:
-    """Microseconds since boot that some task waited for a core (Linux
-    pressure stall information), or None where the kernel does not say."""
+def cpu_pressure() -> float:
+    """The share of the last 10 s in which some task waited for a core (Linux
+    pressure stall information), or 0 where the kernel does not say."""
     try:
         with open("/proc/pressure/cpu") as pressure:
-            return int(pressure.readline().rsplit("total=", 1)[1])
+            return float(pressure.readline().split("avg10=", 1)[1].split()[0]) / 100
     except (OSError, IndexError, ValueError):
-        return None
+        return 0.0
 
 
 _slice_folder: Path | None = None
@@ -164,23 +164,9 @@ def memory_full() -> bool:
     return bool(memory) and memory[0] + TYPICAL_AGENT > MEMORY_START * memory[1]
 
 
-def stall_share() -> float | None:
-    """The share of the next `CPU_SAMPLE` seconds in which some task waited
-    for a core, or None where the kernel does not say."""
-    before = cpu_stalled()
-    time.sleep(CPU_SAMPLE)
-    after = cpu_stalled()
-    return None if before is None or after is None else (after - before) / 1e6 / CPU_SAMPLE
-
-
 def wait_for_room() -> None:
     """Wait until another agent fits: in the slice's memory, and on the cores.
     Busy cores are fine; an agent that waits for one can miss input and time
     out. Where the kernel does not say, there is room."""
-    while True:
-        if memory_full():
-            time.sleep(CPU_SAMPLE)
-            continue
-        share = stall_share()
-        if share is None or share < CPU_STALL:
-            return
+    while memory_full() or cpu_pressure() >= CPU_STALL:
+        time.sleep(CPU_SAMPLE)
