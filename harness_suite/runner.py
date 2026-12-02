@@ -1,6 +1,5 @@
 """Run many cases into one results folder."""
 
-import functools
 import hashlib
 import itertools
 import json
@@ -10,8 +9,7 @@ import time
 from pathlib import Path
 
 from . import engine, limits, live
-from .recipe import ROOT, Recipe, available
-from .recipe import load as load_recipe
+from .recipe import ROOT, Recipe
 from .sandbox import Container, Host, image_exists
 from .scenario import Scenario
 from .scenarios import all_scenarios
@@ -307,25 +305,7 @@ def run(
         manifest["excluded"] = excluded
     manifest["finished"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     (output / "run.json").write_text(json.dumps(manifest, indent=2))
-    return gated(rows)
-
-
-def gated(rows: list[dict]) -> list[dict]:
-    """The rows, where a tool check's fail or gap becomes not measured if the
-    plain tool round trip of its harness, API and tool source did
-    not pass: the check would only repeat that failure. Runs that the suite
-    combines need this; a run itself launches no such case."""
-    baseline = {row_group(r): r for r in baseline_rows(rows)}
-    case = "/".join(BASELINE)
-    out = []
-    for r in rows:
-        base = baseline.get(row_group(r))
-        if r.get("uses_tools") and r["case"] != case and base and base["result"] != "pass":
-            if r["result"] in ("fail", "gap") and r["check"] != engine.VALID.id:
-                why = f"{baseline_reason(base)} This check gave {r['summary']}."
-                r = {**r, "result": "skip", "summary": "not measured", "detail": f"{why} {r['detail']}".strip()}
-        out.append(r)
-    return out
+    return rows
 
 
 def line(scenario: Scenario, rows: list[dict], done: int, total: int) -> str:
@@ -341,54 +321,7 @@ def line(scenario: Scenario, rows: list[dict], done: int, total: int) -> str:
 
 
 def load(directory: Path) -> tuple[dict, list[dict]]:
-    """A run's manifest and rows, gated on the tool baseline."""
-    manifest, rows = raw(directory)
-    return manifest, gated(rows)
-
-
-def raw(directory: Path) -> tuple[dict, list[dict]]:
+    """A run's manifest and rows."""
     manifest = json.loads((directory / "run.json").read_text())
     rows = [json.loads(line) for line in (directory / "results.jsonl").read_text().splitlines() if line]
     return manifest, rows
-
-
-def combine(directories: list[Path]) -> tuple[dict, list[dict]]:
-    """Runs as one: each case comes from the last run that has it. Rows of
-    cases, checks or variants the suite no longer has are left out, so a
-    rerun of the scenarios that changed makes an older full run current."""
-    cases: dict[tuple, list[dict]] = {}
-    manifest: dict = {}
-    for directory in directories:
-        found, rows = raw(directory)
-        harnesses = {**manifest.get("harnesses", {}), **found["harnesses"]}
-        manifest = {**found, "started": manifest.get("started", found["started"]), "harnesses": harnesses}
-        fresh: dict[tuple, list[dict]] = {}
-        for row in rows:
-            key = (row["harness"], row["api"], row["tools"], row["case"])
-            fresh.setdefault(key, []).append(row)
-        cases |= fresh
-    rows = [r for group in cases.values() for r in group]
-    return manifest, gated([r for r in rows if current(r)])
-
-
-@functools.cache
-def recipe_named(name: str) -> Recipe | None:
-    return load_recipe(name) if name in available() else None
-
-
-def current(row: dict) -> bool:
-    """Whether the suite still has the row's case and check. For an agent
-    without a recipe here, the check alone decides."""
-    scenario_id, variant = row["case"].rsplit("/", 1)
-    scenario = next((s for s in all_scenarios() if s.id == scenario_id), None)
-    if scenario is None or variant not in scenario.variants:
-        return False
-    if row["check"] == engine.VALID.id:
-        info = engine.VALID
-    else:
-        info = next((info for info, _ in scenario.checks() if info.id == row["check"]), None)
-        if info is None or not info.applies(variant, row["api"]):
-            return False
-    if (recipe := recipe_named(row["harness"])) is None:
-        return True
-    return scenario(variant, row["api"], row["tools"], recipe).fits()

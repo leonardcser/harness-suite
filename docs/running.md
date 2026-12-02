@@ -18,7 +18,7 @@ uv run python -m harness_suite run --harness pi --host    # pi from PATH
 uv run python -m harness_suite run --command 'pi=node ~/pi/cli.js'
 
 uv run python -m harness_suite report results/RUN --details
-uv run python -m harness_suite export results/RUN [results/RERUN] RUN.json
+uv run python -m harness_suite export results/RUN RUN.json
 ```
 
 ## Options

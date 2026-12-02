@@ -189,7 +189,7 @@ class RunVerdict(unittest.TestCase):
         ):
             path = Path(folder, "run")
             self.assertEqual(runner.run(path, [harness], [], host=True, core=True), [])
-            manifest, rows = runner.raw(path)
+            manifest, rows = runner.load(path)
             self.assertEqual(rows, [])
             self.assertEqual(manifest["harnesses"], {})
             self.assertEqual(manifest["cases"], 0)

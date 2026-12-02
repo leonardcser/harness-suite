@@ -5,7 +5,7 @@ python -m harness_suite harnesses
 python -m harness_suite images [NAME ...]
 python -m harness_suite run [--harness NAME] [--check ID] [--api API] [--tools MODE]
 python -m harness_suite report results/RUN [--details]
-python -m harness_suite export results/RUN [results/RERUN ...] OUTPUT.json
+python -m harness_suite export results/RUN OUTPUT.json
 """
 
 import argparse
@@ -64,7 +64,7 @@ def main() -> int:
     shown.add_argument("results", type=Path)
     shown.add_argument("--details", action="store_true", help="also explain every fail, gap and suite error")
     exported = commands.add_parser("export", help="write a run as one JSON file")
-    exported.add_argument("runs", type=Path, nargs="+", metavar="RUN", help="runs, each case from the last that has it")
+    exported.add_argument("results", type=Path)
     exported.add_argument("output", type=Path)
     args = parser.parse_args()
 
@@ -127,7 +127,7 @@ def main() -> int:
         print(f"\nResults: {output}")
         return report.exit_status(rows)
     if args.command == "export":
-        manifest, rows = runner.combine(args.runs)
+        manifest, rows = runner.load(args.results)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(report.dumps(report.export(manifest, rows)))
         print(f"Wrote {args.output} ({len(rows)} rows)")
