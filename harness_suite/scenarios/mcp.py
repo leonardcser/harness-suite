@@ -9,7 +9,7 @@ supports.
 
 from dataclasses import replace
 
-from ..fixture import marker
+from ..fixture import DESCRIPTION, marker
 from ..results import (
     INFO,
     OPTIONAL,
@@ -415,20 +415,19 @@ class Instructions(Server):
     description = (
         "The server's answer to `initialize` holds `instructions`, which the"
         " protocol says a client may give the model to explain the server's"
-        " tools. The label shows where they are in the first request the agent"
-        " sent once it had listed the server's tools: the system prompt, the"
+        " tools. The label shows where they are in the first request that offers"
+        " the server's tool: the system prompt, the"
         " description of a tool or a group of tools, a message, or left out."
     )
     profile = {"instructions": MCP_RULE}
 
     @check(INFO)
     def placed(self, run):
-        listed = [run.clock(e["time"]) for e in run.rpc("tools/list")]
-        if not listed:
-            return skipped("The agent never listed the server's tools.")
-        first = next((e for e in run.tasks if e.started >= min(listed)), None)
-        if first is None:
-            return skipped("The agent sent no task request after it listed the server's tools.")
+        # Not the first request after tools/list: an agent may ask the model
+        # while its MCP servers still start.
+        offers = (e for e in run.tasks if any(t.description.startswith(DESCRIPTION[:40]) for t in e.request.tools))
+        if (first := next(offers, None)) is None:
+            return skipped("No task request offered the server's tool.")
         found = first.request.place(MCP_RULE)
         if found is None:
             return label("left out")
