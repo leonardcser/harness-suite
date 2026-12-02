@@ -31,7 +31,7 @@ def available() -> bool:
     """Whether a systemd user manager can make capped scopes."""
     try:
         probe = subprocess.run(
-            ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=64M", "true"],
+            ["systemd-run", "--user", "--scope", "--quiet", "--expand-environment=no", "-p", "MemoryMax=64M", "true"],
             capture_output=True,
             timeout=10,
         )
@@ -51,6 +51,7 @@ def scope(memory: int, unit: str | None = None) -> list[str]:
         "--scope",
         "--quiet",
         "--collect",
+        "--expand-environment=no",  # Preserve literal dollar signs in prompts and environment values.
         *([f"--unit={unit}"] if unit else []),
         f"--slice={SLICE}",
         "-p",
