@@ -66,7 +66,7 @@ setting, and no workspace trusted in advance.
 - **One baseline.** Every tool case builds on `tools.round-trip` `text`. Where
   it does not pass, the other tool cases of that agent, API and tool source are not measured.
 - **Stable, or out.** A check whose verdict differs between runs is fixed or
-  removed.
+  removed. `dev/compare.py` finds them.
 - **Levels.** Required and recommended for harm the suite can see: a lost
   result, a rejected request, data loss, code run without consent.
   Optional for a feature that must work if present. Info only for an impactful
