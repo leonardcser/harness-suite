@@ -269,10 +269,7 @@ class Answer(Scenario):
         answer = ANSWERS[self.variant]
         if printed(out, answer):
             return passed()
-        start = answer.splitlines()[0]
-        if printed(out, start):
-            return failed("cut or changed", f"The answer starts in the output, but not whole: {len(out)} characters.")
-        return failed("changed", "The answer is not in the output as the model wrote it.")
+        return failed("changed", "Stdout does not contain the exact answer, including whitespace and markers.")
 
     @check(
         RECOMMENDED,

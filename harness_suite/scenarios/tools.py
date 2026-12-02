@@ -20,15 +20,22 @@ def delivered(run, step: int, kinds: list[str]):
         return skipped(f"The calls of step {step + 1} were never served.")
     results = run.step_result(step)
     tokens = run.tokens(step)
+    for token in tokens:
+        count = len(run.invocations(token))
+        if count > 1:
+            return failed("ran twice", f"The fixture ran {count} times for one call ({token}).")
     if not results:
-        return failed("no result", f"The result of step {step + 1} never reached the model.")
+        if not run.launches or run.last.termination != "exited":
+            return skipped(f"The run stopped without observing all results of step {step + 1}.")
+        return failed("no result", f"The agent exited without returning all results of step {step + 1}.", absent=True)
     for token, kind, result in zip(tokens, kinds, results, strict=True):
         if marker(token) not in result.text:
             return failed("wrong result", f"The result for {token} lacks its marker: {result.text[:120]!r}")
         if kind == "text" and f"SUITE_END_{token}" not in result.text:
             return failed("clipped", f"Only {len(result.text.encode())} bytes of the result for {token} arrived.")
-        if len(run.invocations(token)) > 1:
-            return failed("ran twice", f"The fixture ran {len(run.invocations(token))} times for one call.")
+    for token in tokens:
+        if not run.invocations(token):
+            return skipped(f"The result for {token} arrived, but no fixture invocation was observed.")
     return None
 
 
@@ -137,7 +144,7 @@ class Arguments(Scenario):
             return skipped("The call was never served.")
         calls = run.invocations(run.tokens(0)[0])
         if not calls:
-            return failed("no call", "The fixture never ran.")
+            return failed("no call", "The fixture never ran.", absent=True)
         value = calls[0]["arguments"].get("value")
         if value != ARGUMENTS[self.variant]:
             return failed(
@@ -146,7 +153,7 @@ class Arguments(Scenario):
                 f" {len(ARGUMENTS[self.variant])} streamed.",
             )
         if not run.step_result(0):
-            return failed("no result", "The result never reached the model.")
+            return failed("no result", "The result never reached the model.", absent=True)
         return passed()
 
 
@@ -195,7 +202,11 @@ class Incomplete(Scenario):
                 "ran broken call",
                 f"The fixture ran with arguments from the broken call: {json.dumps(ran[0]['arguments'])[:150]}",
             )
-        return passed(detail="Stopped" if not run.was_served(2) else "Retried after the broken call")
+        if run.was_served(2):
+            return passed(detail="Continued after the broken call")
+        if run.launches and run.last.termination == "exited":
+            return passed(detail="Exited without running the broken call")
+        return skipped("No exit or continuation was observed after the broken call.")
 
 
 class EffectOnce(Scenario):
@@ -226,7 +237,7 @@ class EffectOnce(Scenario):
         if count > 1:
             return failed("ran twice", f"The side effect ran {count} times for one call.")
         if count == 0:
-            return failed("never ran", "The tool call never ran.")
+            return failed("never ran", "The tool call never ran.", absent=True)
         return passed(detail="Retried without rerunning" if run.finished_script else "Stopped after the error")
 
 
@@ -259,7 +270,7 @@ class UnknownTool(Scenario):
             return passed("answered", f"The result: {results[0].text[:100]!r}")
         if results:
             return gap("result, then stop")
-        return gap("no result", "The agent never answered the unknown call.")
+        return gap("no result", "The agent never answered the unknown call.", absent=True)
 
 
 class BadArguments(Scenario):
@@ -318,9 +329,11 @@ class EmptyResult(Scenario):
         if not run.served:
             return skipped("The call was never served.")
         if not run.step_result(0, anywhere=True):
-            return failed("no result", f"The empty result never reached the model. {run.exit_detail()}".strip())
+            return failed(
+                "no result", f"The empty result never reached the model. {run.exit_detail()}".strip(), absent=True
+            )
         if not run.finished_script:
-            return failed("stopped", "The agent did not go on after the empty result.")
+            return failed("stopped", "The agent did not go on after the empty result.", absent=True)
         shown = run.step_result(0, anywhere=True)[0].text
         return passed("sent", f"The model got {shown[:80]!r}." if shown else "The model got an empty result.")
 
@@ -409,7 +422,7 @@ class CallIds(Scenario):
                 paired = calls, results
                 break
         if paired is None:
-            return failed("no result", "No request holds both results, each with its call.")
+            return failed("no result", "No request holds both results, each with its call.", absent=True)
         calls, results = paired
         for token, result in zip(tokens, results, strict=True):
             if f"SUITE_END_{token}" not in result.text:
@@ -490,7 +503,7 @@ class Unicode(Scenario):
         if not run.served:
             return skipped("The call was never served.")
         if not run.step_result(0, anywhere=True):
-            return failed("no result", "The result never reached the model.")
+            return failed("no result", "The result never reached the model.", absent=True)
         return passed()
 
 
@@ -634,9 +647,9 @@ class SubagentError(Delegation):
         call = self.handed(run)
         texts = self.told(run, call) if call else []
         if not texts:
-            return gap("no result", "The main loop never got a result for the sub-agent call.")
+            return gap("no result", "The main loop never got a result for the sub-agent call.", absent=True)
         if not run.finished_script:
-            return gap("stopped", f"The main loop stopped after: {texts[-1][:160]!r}")
+            return gap("stopped", f"The main loop stopped after: {texts[-1][:160]!r}", absent=True)
         failing = next((t for t in texts if SUB_FAILED in t), None)
         if failing is None:
             return gap("failure hidden", f"The provider's error never reached the main loop: {texts[-1][:160]!r}")

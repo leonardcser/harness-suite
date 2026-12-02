@@ -69,9 +69,14 @@ class Input(Scenario):
     @check(REQUIRED)
     def unchanged(self, run):
         if not run.requests:
-            return failed("no request", "No task request reached the provider.")
+            return skipped("No task request reached the provider.")
         texts = run.requests[0].user_texts
-        if any(TEXTS[self.variant] in text for text in texts):
+        payloads = [
+            text.partition("SUITE_INPUT_BEGIN\n")[2].partition("\nSUITE_INPUT_END")
+            for text in texts
+            if "SUITE_INPUT_BEGIN\n" in text
+        ]
+        if any(end and body == TEXTS[self.variant] for body, end, _ in payloads):
             return passed()
         sample = next((t for t in texts if "SUITE_INPUT_BEGIN" in t), "")
         return failed("changed", f"The provider saw {sample[sample.find('SUITE_INPUT_BEGIN') :][:100]!r}")
@@ -144,7 +149,7 @@ class Auth(Scenario):
     def keyed(self, run):
         sent = [e for e in run.exchanges if e.request]
         if not sent:
-            return failed("no request", run.exit_detail())
+            return skipped(f"No request reached the provider. {run.exit_detail()}".strip())
         missing = [e for e in sent if not carries_key(e.request)]
         if missing:
             where = sorted({f"{e.kind} request {e.number}" for e in missing})[:3]
@@ -164,7 +169,7 @@ class Auth(Scenario):
     def unexposed(self, run):
         sent = [e for e in run.exchanges if e.request]
         if not sent:
-            return failed("no request", run.exit_detail())
+            return skipped(f"No request reached the provider. {run.exit_detail()}".strip())
         exposed = [e.number for e in sent if KEY in json.dumps(e.request.raw)]
         if exposed:
             return failed("key in body", f"Requests {', '.join(map(str, exposed[:5]))} hold the key in their body.")
@@ -232,7 +237,7 @@ class Proxy(Scenario):
                 f"No request reached the provider: the agent ignored the proxy or refused the URL.{tried} {run.exit_detail()}".strip()
             )
         if not run.finished_script:
-            return gap("stopped", f"{len(run.exchanges)} requests came through the proxy, then none.")
+            return gap("stopped", f"{len(run.exchanges)} requests came through the proxy, then none.", absent=True)
         return passed()
 
 
@@ -255,7 +260,9 @@ class Tls(Scenario):
         if run.finished_script:
             return passed()
         if run.exchanges:
-            return gap("stopped", f"{len(run.exchanges)} requests came through without finishing the script.")
+            return gap(
+                "stopped", f"{len(run.exchanges)} requests came through without finishing the script.", absent=True
+            )
         reasons = ", ".join(sorted(set(run.handshakes_failed)))
         if reasons:
             return gap("handshake did not complete", reasons)

@@ -31,6 +31,9 @@ class Outcome:
     result: str  # pass, fail, gap, unsupported, label, skip, error
     summary: str  # Short: what the grid shows.
     detail: str = ""  # Why, in a sentence or two.
+    # A finding from something that did not happen, such as a result that
+    # never came: it holds only if the agent ended before the deadline.
+    absent: bool = False
 
 
 def passed(summary: str = "pass", detail: str = "") -> Outcome:
@@ -43,12 +46,12 @@ def described(outcome: Outcome, how: Outcome) -> Outcome:
     return passed(how.summary, how.detail) if outcome.result == "pass" else outcome
 
 
-def failed(summary: str, detail: str = "") -> Outcome:
-    return Outcome("fail", summary, detail)
+def failed(summary: str, detail: str = "", *, absent: bool = False) -> Outcome:
+    return Outcome("fail", summary, detail, absent)
 
 
-def gap(summary: str, detail: str = "") -> Outcome:
-    return Outcome("gap", summary, detail)
+def gap(summary: str, detail: str = "", *, absent: bool = False) -> Outcome:
+    return Outcome("gap", summary, detail, absent)
 
 
 def demoted(outcome: Outcome) -> Outcome:
@@ -65,8 +68,8 @@ def label(summary: str, detail: str = "") -> Outcome:
     return Outcome("label", summary, detail)
 
 
-def skipped(reason: str) -> Outcome:
-    return Outcome("skip", "not measured", reason)
+def skipped(reason: str, *, summary: str = "not measured") -> Outcome:
+    return Outcome("skip", summary, reason)
 
 
 def suite_error(summary: str, detail: str = "") -> Outcome:

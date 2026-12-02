@@ -50,12 +50,11 @@ class Retry(Scenario):
 
     @check(RECOMMENDED)
     def retried(self, run):
-        if not run.finished_script:
-            return gap("stopped")
-        first, retry = run.requests[0], run.requests[1]
-        if retry.messages != first.messages:
-            return passed(detail="The retry changed the conversation.")
-        return passed()
+        if run.finished_script:
+            return passed()
+        if attempts(run) and run.ended:
+            return gap("stopped", "The agent exited without completing a retry.", absent=True)
+        return skipped("No completed recovery or agent exit after the injected fault was observed.")
 
 
 class Final(Scenario):
@@ -91,8 +90,7 @@ class Final(Scenario):
         return 6 if self.variant == "context" else 3
 
     def settled(self, run):
-        # Two more than allowed: an agent past its last try gets time to exit.
-        return resends(run) > self.allowed + 2
+        return resends(run) > self.allowed
 
     @check(RECOMMENDED)
     def stops(self, run):
@@ -100,14 +98,10 @@ class Final(Scenario):
         if not tries:
             return skipped("The agent sent no request.")
         sent = f"{len([e for e in attempts(run) if e.error])} failing requests, at most {tries} the same."
-        # Where a slow agent is when the suite stops it is timing: every way
-        # of not stopping in time is one gap.
-        if run.last.termination == "settled" or not run.ended:
-            return gap("kept retrying", f"The suite stopped it. {sent}")
         if tries > allowed:
-            return gap(
-                "kept retrying", f"It stopped after more than {allowed} tries. {sent} {run.exit_detail()}".strip()
-            )
+            return gap("kept retrying", f"The same request was sent more than {allowed} times. {sent}")
+        if not run.ended:
+            return skipped(f"The agent did not exit before the deadline and no excess retry was observed. {sent}")
         summary = "stopped at once" if tries == 1 else f"stopped after {tries}"
         return passed(summary, f"{sent} {run.exit_detail()}".strip())
 

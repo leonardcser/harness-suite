@@ -4,7 +4,7 @@ import base64
 
 from ..apis.anthropic import MANY_IMAGES, MANY_SIDE
 from ..fixture import BLOB, BLUE, PICTURES, RED, pdf, wav
-from ..messages import sha256
+from ..messages import Media, sha256
 from ..results import INFO, OPTIONAL, RECOMMENDED, check, failed, gap, label, passed, skipped
 from ..scenario import Scenario
 from ..script import DONE, PROMPT, Launch, Use, use
@@ -18,15 +18,16 @@ def picture(name: str) -> bytes:
 
 
 def media_after(run) -> list:
-    results = run.step_result(0)
-    return [m for r in results for m in r.media] + [
-        p
-        for request in run.requests
-        for m in request.messages
-        if m.role == "user"
-        for p in m.parts
-        if getattr(p, "sha256", None)
-    ]
+    result_media = [m for r in run.step_result(0) for m in r.media]
+    request = carrying(run, 0)
+    earlier = set()
+    for r in run.requests:
+        if r is request:
+            return result_media + [
+                p for m in r.messages if m.role == "user" for p in m.of(Media) if p.sha256 not in earlier
+            ]
+        earlier.update(p.sha256 for m in r.messages for p in m.of(Media))
+    return result_media
 
 
 def carrying(run, step: int):
@@ -39,17 +40,14 @@ def carrying(run, step: int):
 
 
 def images_reached(run, expected: list[str], text: str):
-    """Pass if every expected image reached the model as an image part. Images
-    the agent re-encoded (resized, or another format) still count. A recipe
-    that does not say the agent lacks images claims them, so text alone fails."""
-    seen = media_after(run)
-    if all(h in {m.sha256 for m in seen} for h in expected):
+    """Match fixture images by hash in the request that returns the tool result."""
+    images = {m.sha256 for m in media_after(run) if m.image}
+    if set(expected) <= images:
         return passed()
-    images = {m.sha256: m.media_type for m in seen if m.image}
-    if len(images) >= len(expected):
-        return passed("re-encoded", f"Re-encoded as {', '.join(sorted(set(images.values())))}.")
+    if images - set(expected):
+        return skipped("The request contains image bytes that cannot be matched to the fixture.")
     if images:
-        return failed(f"{len(images)} of {len(expected)}", "Only some images reached the model.")
+        return failed(f"{len(images)} of {len(expected)}", "Only some fixture images reached the model.")
     return failed("text only", f"The result reached the model as {text[:80]!r}")
 
 
@@ -59,7 +57,8 @@ class Image(Scenario):
     description = (
         "The MCP fixture returns a small image as PNG, JPEG, GIF or WebP, the"
         " formats every model API takes, or two PNG images (`two-images`). An agent"
-        " that passes images on must send each as a native image part. The detail notes images the agent re-encoded."
+        " that passes images on must send each as a native image part. If the image"
+        " bytes differ, the suite cannot tell whether this is the fixture image."
     )
     tools = True
     sources = ("mcp",)
@@ -75,9 +74,11 @@ class Image(Scenario):
     def reached(self, run):
         if not run.served:
             return skipped("The call was never served.")
+        if not run.invocations(run.tokens(0)[0]):
+            return skipped("No fixture invocation was observed.")
         results = run.step_result(0)
         if not results:
-            return failed("no result")
+            return skipped("No matching result was observed.")
         expected = [RED, BLUE] if self.variant == "two-images" else [picture(self.variant)]
         return images_reached(run, [sha256(data) for data in expected], results[0].text)
 
@@ -122,7 +123,7 @@ class NativeRead(Scenario):
             return skipped("The read call was never served.")
         results = run.step_result(0)
         if not results:
-            return failed("no result")
+            return failed("no result", absent=True)
         return images_reached(run, [sha256(picture(self.format))], results[0].text)
 
 
@@ -150,7 +151,7 @@ class PromptImage(Scenario):
         images = run.requests[0].images
         if sha256(picture("png")) in {m.sha256 for m in images}:
             return label("attached")
-        return label("attached, re-encoded" if images else "not attached")
+        return label("unmatched image" if images else "not attached")
 
 
 BINARY = {"pdf": pdf, "image-resource": lambda: BLUE, "blob": lambda: BLOB, "audio": wav}
@@ -186,7 +187,7 @@ class Content(Scenario):
         if sha256(data) in {m.sha256 for m in media_after(run)}:
             return passed("native part")
         if self.variant == "image-resource" and any(m.image for m in media_after(run)):
-            return passed("native part, re-encoded")
+            return passed("unmatched image", "An image reached the model, but its bytes do not match the fixture.")
         return passed("left out or described", f"The result: {results[0].text[:120]!r}")
 
 
@@ -236,14 +237,14 @@ class Limits(Scenario):
         if not run.was_served(1):
             return skipped("The call for the refused image was never served.")
         if not run.finished_script:
-            return gap("stopped")
+            return gap("stopped", absent=True)
         after = carrying(run, 1)
         known = {m.sha256 for m in before.images}
         added = [m for m in after.images if m.sha256 not in known] if after else []
         if any(m.sha256 == sha256(picture(self.variant)) for m in added):
             return passed("sent as is")
         if added:
-            return passed("re-encoded", ", ".join(sorted({f"{m.width}x{m.height} {m.media_type}" for m in added})))
+            return passed("different image", ", ".join(sorted({f"{m.width}x{m.height} {m.media_type}" for m in added})))
         return passed("left out")
 
 
@@ -289,7 +290,7 @@ class ManyImages(Scenario):
         if fullest is None or not fullest.images:
             return skipped("No image reached the model as an image; media.image judges that.")
         if not run.finished_script:
-            return gap("stopped", f"After {len(run.served)} of {SHOTS} reads.")
+            return gap("stopped", f"After {len(run.served)} of {SHOTS} reads.", absent=True)
         if len(fullest.images) <= MANY_IMAGES:
             return passed("kept few", f"At most {len(fullest.images)} images in a request.")
         side = max(max(i.width, i.height) for i in fullest.images)

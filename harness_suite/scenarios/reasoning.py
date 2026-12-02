@@ -99,7 +99,7 @@ class ToolLoop(Scenario):
         last = run.calls[-1]
         follow = next((r for r in run.requests if last and r.result(last.id)), None)
         if follow is None:
-            return failed("no result", "The tool loop did not go on after the reasoning.")
+            return failed("no result", "The tool loop did not go on after the reasoning.", absent=True)
         if self.variant in ("redacted", "omitted"):
             return passed()
         return passed(detail="; ".join(f"{name}: {where(follow, text)}" for name, text in self.thoughts()))
@@ -140,9 +140,9 @@ class Cut(Scenario):
     description = (
         "The reply streams reasoning and breaks off before the reasoning ends,"
         " with the API's overloaded error, so the agent holds part of it, with no"
-        " Anthropic signature and no finished Responses item. The agent retries,"
-        " and the turn must finish; a history the API rejects, such as a thinking"
-        " block without its signature or a half reasoning item, fails the check."
+        " Anthropic signature and no finished Responses item. If the agent sends"
+        " another task request, its reasoning history must be valid; recovery is"
+        " measured separately."
         " The detail shows where the partial reasoning went."
     )
     tools = True
@@ -160,6 +160,4 @@ class Cut(Scenario):
         after = [e for e in run.tasks if cut and e.number > cut.number]
         if not after:
             return skipped("No request came after the cut; errors.retry judges retries.")
-        if not run.finished_script:
-            return failed("stopped", f"The turn after the cut did not finish. {run.exit_detail()}".strip())
         return passed(detail=f"The partial reasoning: {where(after[0].request, 'SUITE_THINKING_CUT')}.")

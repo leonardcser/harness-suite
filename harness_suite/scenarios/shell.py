@@ -47,7 +47,7 @@ class Binary(Command):
             return skipped(NOT_RUN)
         result, token = self.result(run), self.token(run)
         if result is None:
-            return failed("no result", f"The result never reached the model. {run.exit_detail()}".strip())
+            return failed("no result", f"The result never reached the model. {run.exit_detail()}".strip(), absent=True)
         if marker(token) not in result.text or f"SUITE_END_{token}" not in result.text:
             return failed("clipped", f"The result lost text around the bad bytes: {result.text[:120]!r}")
         return passed()
@@ -69,7 +69,7 @@ class Output(Command):
             return skipped(NOT_RUN)
         result, token = self.result(run), self.token(run)
         if result is None:
-            return failed("no result")
+            return failed("no result", absent=True)
         missing = [
             name
             for name, text in (("stdout", marker(token)), ("stderr", f"SUITE_STDERR_{token}"))
@@ -211,9 +211,9 @@ class Flood(Command):
             return gap("over the window", "A request with the output was larger than the context window.")
         results = run.step_result(0, anywhere=True)
         if not results:
-            return gap("no result", f"The output never reached the model. {run.exit_detail()}".strip())
+            return gap("no result", f"The output never reached the model. {run.exit_detail()}".strip(), absent=True)
         if not run.finished_script:
-            return gap("stopped", "The agent did not go on after the command.")
+            return gap("stopped", "The agent did not go on after the command.", absent=True)
         return passed(*kept(results[0].text, self.token(run)))
 
     @check(
@@ -232,7 +232,7 @@ class Flood(Command):
             return skipped(NOT_RUN)
         result, token = self.result(run), self.token(run)
         if result is None:
-            return gap("no result", f"The output never reached the model. {run.exit_detail()}".strip())
+            return gap("no result", f"The output never reached the model. {run.exit_detail()}".strip(), absent=True)
         if f"SUITE_FLOOD_ERROR_{token}" not in result.text:
             return gap("lost the last line", f"The model got {len(result.text.encode()):,} bytes.")
         return passed()
@@ -271,7 +271,9 @@ class LongCommand(Command):
         if cut := run.fixture_events("unparsed", token):
             return gap("changed", f"The command reached the fixture cut short, at {cut[0]['length']} chars.")
         if result is None:
-            return gap("no result", f"The agent gave no result for the command. {run.exit_detail()}".strip())
+            return gap(
+                "no result", f"The agent gave no result for the command. {run.exit_detail()}".strip(), absent=True
+            )
         return passed("result, not run", f"The result: {result.text[:160]!r}")
 
 

@@ -60,7 +60,7 @@ def continued(run, model: str | None = None):
         return skipped("The first turn never finished, so there was no session to continue.")
     request = second_request(run)
     if request is None:
-        return failed("no second turn", "The continued launch sent no task request.")
+        return failed("no second turn", "The continued launch sent no task request.", absent=True)
     if model and request.model != model:
         return failed("old model", f"The continued request used {request.model}.")
     if gaps := history_gaps(run, request):
@@ -220,7 +220,9 @@ class Crash(Scenario):
             return skipped("The second call ended before the kill.")
         request = second_request(run)
         if request is None:
-            return failed("no second turn", f"The resumed agent sent no request. {run.exit_detail()}".strip())
+            return failed(
+                "no second turn", f"The resumed agent sent no request. {run.exit_detail()}".strip(), absent=True
+            )
         return passed()
 
 
@@ -249,4 +251,4 @@ class Long(Scenario):
         ran = len({c["arguments"].get("token") for c in run.fixture_calls})
         if run.finished_script and ran >= LONG_STEPS:
             return passed()
-        return gap(f"stopped after {ran}", f"{ran} of {LONG_STEPS} calls ran. {run.exit_detail()}".strip())
+        return gap(f"stopped after {ran}", f"{ran} of {LONG_STEPS} calls ran. {run.exit_detail()}".strip(), absent=True)

@@ -46,41 +46,51 @@ VALID = CheckInfo(
 )
 
 
-def requirement(scenario: Scenario) -> str | None:
-    """What the agent or its recipe lacks for the case, if anything."""
+def not_configured(reason: str) -> Outcome:
+    return skipped(reason, summary="not configured")
+
+
+def requirement(scenario: Scenario) -> Outcome | None:
+    """Distinguish missing recipe bindings from documented lack of support."""
     recipe, variant, frontend = scenario.recipe, scenario.variant, scenario.frontend
     tools = scenario.uses_tools(variant)
     if frontend == "tui" and not recipe.tui:
-        return "The recipe does not say how to start the TUI"
+        return not_configured("The recipe does not say how to start the TUI")
     if tools and not recipe.tools(scenario.source):
-        return f"The recipe configures no {scenario.source} tool"
+        feature = {"mcp": "mcp-stdio", "native": "shell"}[scenario.source]
+        if reason := recipe.lacks(feature):
+            return unsupported(detail=reason)
+        return not_configured(f"The recipe configures no {scenario.source} tool")
     if tools and scenario.source == "mcp":
         for transport in dict.fromkeys(server.transport for server in scenario.servers()):
             support = recipe.transport(transport)
             if isinstance(support, str):
-                return support
+                return unsupported(detail=support)
             if not support:
-                return f"The recipe configures no MCP server over {transport}"
+                return not_configured(f"The recipe configures no MCP server over {transport}")
     for kind in scenario.bound(variant):
         if kind not in recipe.native:
-            reason = recipe.data.get("unsupported", {}).get(kind)
-            return reason or f"The recipe binds no native {kind} tool"
+            if reason := recipe.lacks(kind):
+                return unsupported(detail=reason)
+            return not_configured(f"The recipe binds no native {kind} tool")
     for feature in scenario.features:
         if reason := recipe.lacks(feature):
-            return reason
+            return unsupported(detail=reason)
     for need in scenario.needs:
         if need == "continue" and frontend == "tui":
             continue  # The next prompt goes to the same TUI.
         if need == "two-apis":
             if len(recipe.apis) < 2:
-                return "The agent is configured for one API only"
+                return not_configured("The recipe configures only one API")
             continue
         support = recipe.supports(need)
         if isinstance(support, str):
-            return support
+            return unsupported(detail=support)
         if not support:
-            return f"The recipe configures no {need} setting"
-    return scenario.unsupported()
+            return not_configured(f"The recipe configures no {need} setting")
+    if reason := scenario.unsupported():
+        return not_configured(reason)
+    return None
 
 
 def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | None]:
@@ -125,7 +135,8 @@ def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | No
         if not scenario.tool_may_be_missing or listed_late(run):
             run.unmeasured = "The agent asked the model before it had listed its MCP server's tools."
     elif run.missing_at is not None and not scenario.tool_may_be_missing:
-        return run, "The agent did not advertise the configured fixture tool."
+        listed = "The MCP server received tools/list, but " if run.rpc("tools/list") else ""
+        run.unmeasured = f"{listed}no configured route to the fixture tool was visible to the model."
     return run, None
 
 
@@ -222,6 +233,10 @@ def judge(scenario: Scenario, info: CheckInfo, name: str, run: Run) -> Outcome:
         outcome = conform(info.level, getattr(scenario, name)(run))
     except Exception as error:
         return suite_error("suite error", f"{type(error).__name__}: {error}")
+    # What did not happen before the deadline might still have: the deadline
+    # bounds the run, not the verdict.
+    if outcome.absent and any(launch.termination == "deadline" for launch in run.launches):
+        return skipped(f"The agent still ran at the deadline, so this is not a finding: {outcome.summary}.")
     # An agent that does nothing passes nothing.
     if outcome.result in ("pass", "label") and not scenario.silent and not run.reached:
         return skipped("The agent never reached the provider.")
@@ -250,7 +265,7 @@ def case(scenario: Scenario, sandbox_factory, directory: Path) -> list[dict]:
     if isinstance(sandbox_factory, str):
         return [row(info, scenario, skipped(sandbox_factory), 0) for info, _ in checks]
     if lacking := requirement(scenario):
-        return [row(info, scenario, unsupported(detail=lacking), 0) for info, _ in checks]
+        return [row(info, scenario, lacking, 0) for info, _ in checks]
     directory.mkdir(parents=True, exist_ok=True)
     outcomes: list[tuple[CheckInfo, Outcome]]
     sandbox = sandbox_factory()
@@ -262,10 +277,12 @@ def case(scenario: Scenario, sandbox_factory, directory: Path) -> list[dict]:
         sandbox.close()
     if error:
         outcomes = [(info, suite_error("suite error", error)) for info, _ in checks]
-    elif run.unmeasured:
-        outcomes = [(info, skipped(run.unmeasured)) for info, _ in checks]
     else:
-        outcomes = [(info, judge(scenario, info, name, run)) for info, name in checks]
+        if run.unmeasured:
+            summary = "setup blocked" if run.missing_at is not None else "not measured"
+            outcomes = [(info, skipped(run.unmeasured, summary=summary)) for info, _ in checks]
+        else:
+            outcomes = [(info, judge(scenario, info, name, run)) for info, name in checks]
         if valid := validity(scenario, run):
             outcomes.append((VALID, valid))
     seconds = time.monotonic() - started

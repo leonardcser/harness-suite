@@ -3,10 +3,19 @@
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from harness_suite import recipe
-from harness_suite.scenarios.request import Model, Tls
-from harness_suite.script import PROMPT
+from harness_suite import engine, limits, recipe, report
+from harness_suite.evidence import LaunchRecord, Run, Served
+from harness_suite.fixture import marker
+from harness_suite.messages import Call, Reply, Result, Text
+from harness_suite.provider import Exchange
+from harness_suite.results import RECOMMENDED, CheckInfo, gap
+from harness_suite.scenarios.context import FACT, Overflow, ResumeCompacted
+from harness_suite.scenarios.request import TEXTS, Input, Model, Tls
+from harness_suite.scenarios.stream import Framing
+from harness_suite.scenarios.tools import RoundTrip
+from harness_suite.script import DONE, PROMPT
 
 
 class RequestEvidence(unittest.TestCase):
@@ -38,3 +47,133 @@ class RequestEvidence(unittest.TestCase):
         self.assertEqual(scenario.trusted(run).result, "gap")
         run.finished_script = True
         self.assertEqual(scenario.trusted(run).result, "pass")
+
+    def test_prompt_requires_the_whole_marked_payload(self):
+        scenario = Input("whitespace", "chat", "none", self.recipe)
+        text = TEXTS["whitespace"]
+        for payload, result in [(text, "pass"), (f"extra{text}", "fail"), (f"{text}extra", "fail")]:
+            with self.subTest(result=result, payload=payload):
+                message = f"SUITE_INPUT_BEGIN\n{payload}\nSUITE_INPUT_END"
+                run = SimpleNamespace(requests=[SimpleNamespace(user_texts=[message])])
+                self.assertEqual(scenario.unchanged(run).result, result)
+        self.assertEqual(scenario.unchanged(SimpleNamespace(requests=[])).result, "skip")
+
+    def test_gzip_on_an_unrelated_exchange_does_not_count(self):
+        scenario = Framing("gzip", "chat", "native", self.recipe)
+        run = SimpleNamespace(
+            served=[SimpleNamespace(step=0, exchange=1)],
+            tasks=[SimpleNamespace(number=1, notes={}), SimpleNamespace(number=2, notes={"gzip": True})],
+        )
+        self.assertEqual(scenario.parsed(run).result, "unsupported")
+
+
+class ToolEvidence(unittest.TestCase):
+    def setUp(self):
+        self.recipe = recipe.load(str(Path(__file__).with_name("fake.toml")))
+        self.run_evidence = Run("text", "chat", "native", "headless")
+        self.call = Call("call_1", "bash", "{}")
+        self.run_evidence.served.append(Served(0, 1, [self.call], ["fixture"]))
+
+    def test_delivery_requires_result_and_exactly_one_invocation(self):
+        run = self.run_evidence
+        result = Result("call_retry", (Text(f"{marker('fixture')}\nSUITE_END_fixture"),))
+        retry = Call(result.id, "bash", "{}")
+        run.served.append(Served(0, 2, [retry], ["fixture"]))
+        run.exchanges.append(Exchange(3, "chat", 0, SimpleNamespace(result={result.id: result}.get), "task"))
+        scenario = RoundTrip("text", "chat", "native", self.recipe)
+        for count, verdict in ((0, "skip"), (1, "pass"), (2, "fail")):
+            with self.subTest(count=count):
+                run.fixture = [{"event": "call", "arguments": {"token": "fixture"}}] * count
+                self.assertEqual(scenario.returned(run).result, verdict)
+
+    def test_missing_result_needs_an_observed_exit_to_fail(self):
+        run = self.run_evidence
+        run.launches.append(LaunchRecord(0, termination="deadline"))
+        scenario = RoundTrip("text", "chat", "native", self.recipe)
+        self.assertEqual(scenario.returned(run).result, "skip")
+        run.last.termination = "exited"
+        self.assertEqual(scenario.returned(run).result, "fail")
+
+    def test_context_judges_recovery_only_after_a_working_turn(self):
+        run = self.run_evidence
+        run.launches.append(LaunchRecord(0, termination="exited"))
+        overflow = Overflow("text", "chat", "native", self.recipe)
+        rejected = Exchange(0, "chat", 0, kind="over-window", notes={"task": True})
+        run.exchanges.append(rejected)
+        self.assertEqual(overflow.finishes(run).result, "skip")
+
+        result = Result(self.call.id, (Text(marker("fixture")),))
+        large = SimpleNamespace(result={result.id: result}.get, tokens=20_000, everything=FACT)
+        reduced = SimpleNamespace(result={}.get, tokens=15_000, everything=FACT)
+        run.fixture.append({"event": "call", "arguments": {"token": "fixture"}})
+        run.exchanges.append(Exchange(2, "chat", 0, large, "task"))
+        self.assertEqual(overflow.finishes(run).result, "skip")  # No post-stimulus rejection or reduction.
+        run.exchanges.extend(
+            [
+                Exchange(3, "chat", 0, SimpleNamespace(tokens=49_000), "over-window", notes={"task": True}),
+                Exchange(4, "chat", 0, reduced, "task"),
+            ]
+        )
+        self.assertEqual(overflow.finishes(run).result, "gap")
+        run.last.termination = "request-limit"
+        self.assertEqual(overflow.finishes(run).result, "skip")
+
+        resume = ResumeCompacted("text", "chat", "native", self.recipe)
+        run.tasks[-1].reply = Reply(text=DONE.text)
+        self.assertIn("did not start", resume.resumed(run).detail)
+        run.launches.append(LaunchRecord(1, termination="exited"))
+        self.assertEqual(resume.resumed(run).result, "gap")
+
+
+class Deadline(unittest.TestCase):
+    def judged(self, outcome, termination: str):
+        run = Run("default", "chat", "native", "headless")
+        run.launches.append(LaunchRecord(0, termination=termination))
+        run.exchanges.append(SimpleNamespace(request=True, rejections=[]))
+        scenario = SimpleNamespace(provokes=(), silent=False, judge=lambda _: outcome)
+        info = CheckInfo("example", RECOMMENDED, "", "")
+        return engine.judge(scenario, info, "judge", run)
+
+    def test_a_finding_of_absence_needs_the_agent_to_end(self):
+        missing = gap("no result", "The result never came.", absent=True)
+        self.assertEqual(self.judged(missing, "deadline").result, "skip")
+        self.assertEqual(self.judged(missing, "exited").result, "gap")
+
+    def test_a_finding_of_presence_holds_at_the_deadline(self):
+        seen = gap("ran twice", "The tool ran twice.")
+        self.assertEqual(self.judged(seen, "deadline").result, "gap")
+
+
+class RunVerdict(unittest.TestCase):
+    def test_mixed_coverage_does_not_count_as_a_full_pass(self):
+        row = dict(
+            level="required", harness="agent", check="example", variant="default", tools="none", frontend="headless"
+        )
+        rows = [
+            {**row, "api": "chat", "result": "pass", "summary": "pass"},
+            {**row, "api": "responses", "result": "skip", "summary": "not measured"},
+        ]
+        self.assertIn("partial", report.cell(rows))
+        self.assertIn("pass (chat)", report.cell(rows))
+        self.assertIn("not measured (resp)", report.cell(rows))
+        self.assertIn("0 pass", report.totals(rows, ["agent"]))
+        self.assertIn("1 not fully measured", report.totals(rows, ["agent"]))
+        self.assertEqual(report.exit_status(rows), 2)
+
+        rows[0].update(result="fail", summary="wrong result")
+        totals = report.totals(rows, ["agent"])
+        self.assertIn("1 fail", totals)
+        self.assertIn("1 not fully measured", totals)
+        self.assertEqual(report.exit_status(rows), 1)
+
+    def test_missing_required_evidence_is_not_a_success(self):
+        required = {"level": "required"}
+        for rows in ([], [{**required, "result": "skip"}], [{**required, "result": "unsupported"}]):
+            self.assertEqual(report.exit_status(rows), 2)
+            self.assertIn("incomplete", report.fix_first(rows))
+        self.assertEqual(report.exit_status([{**required, "result": "pass"}]), 0)
+        self.assertEqual(report.exit_status([{**required, "result": "error"}]), 1)
+
+    def test_scope_disables_argument_expansion(self):
+        with patch.object(limits, "available", return_value=True):
+            self.assertIn("--expand-environment=no", limits.scope(1000))

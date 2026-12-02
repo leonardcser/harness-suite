@@ -77,7 +77,7 @@ class Temperature(Scenario):
             how = "left out" if sent is None else "sent 1"
             return passed(how, "Anthropic takes only a temperature of 1 while thinking is on, as here.")
         if sent is None:
-            return failed("not sent", "The agent took the setting, but no request carries a temperature.")
+            return failed("not sent", "The agent took the setting, but no request carries a temperature.", absent=True)
         return passed() if abs(float(sent) - 0.3) < 1e-9 else failed(f"sent {sent}")
 
 
@@ -115,7 +115,7 @@ class SystemPrompt(Scenario):
             return failed("as user text", "The text came in a user message, not as instructions.")
         if any(found):
             return failed("dropped later", f"{found.count(False)} of {len(found)} requests lack it.")
-        return failed("not sent", "The agent took the setting, but no request carries the text.")
+        return failed("not sent", "The agent took the setting, but no request carries the text.", absent=True)
 
 
 HEADER, HEADER_VALUE = "x-suite-header", "suite-gateway-7f3a"
@@ -153,7 +153,7 @@ class Headers(Scenario):
             return failed("missing on some", f"{missing} of {len(sent)} requests lack it.")
         if any(sent):
             return failed("wrong value", f"Sent {next(v for v in sent if v)!r}.")
-        return failed("not sent", "The agent took the setting, but no request carries the header.")
+        return failed("not sent", "The agent took the setting, but no request carries the header.", absent=True)
 
 
 READ_ONLY_FILE = "suite-read-only.txt"

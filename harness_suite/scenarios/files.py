@@ -79,9 +79,9 @@ def survived(run):
     if any(e.kind == "over-window" for e in run.exchanges):
         return gap("over the window", "A request with the file's content was larger than the context window.")
     if not run.step_result(0, anywhere=True):
-        return gap("no result", f"The read never got a result. {run.exit_detail()}".strip())
+        return gap("no result", f"The read never got a result. {run.exit_detail()}".strip(), absent=True)
     if not run.finished_script:
-        return gap("stopped", "The agent did not go on after the read.")
+        return gap("stopped", "The agent did not go on after the read.", absent=True)
     return passed()
 
 
@@ -215,7 +215,11 @@ class Write(Scenario):
         data, wanted = run.outputs.get(self.path), WRITES[self.variant].encode()
         if data is None:
             results = run.step_result(0)
-            return gap("not written", f"The result: {results[0].text[:160]!r}" if results else "No result came back.")
+            return gap(
+                "not written",
+                f"The result: {results[0].text[:160]!r}" if results else "No result came back.",
+                absent=True,
+            )
         if data == wanted:
             return passed()
         return gap(changes(data, wanted), f"The file holds {data[:80]!r}.")
@@ -345,7 +349,7 @@ class Edit(Scenario):
             replaced = data.count(new)
             return gap("replaced both" if replaced == 2 else "replaced one", f"The file holds {data[:120]!r}.")
         if not results:
-            return gap("no result", "The edit got no result.")
+            return gap("no result", "The edit got no result.", absent=True)
         return passed("refused", f"The file is unchanged. The result: {results[0].text[:160]!r}")
 
 
@@ -394,5 +398,5 @@ class EditStale(Scenario):
         if "beta = 3" in data:
             return passed("applied")
         if not (results := run.step_result(2)):
-            return gap("no result", "The edit got no result.")
+            return gap("no result", "The edit got no result.", absent=True)
         return passed("refused", f"The result: {results[0].text[:160]!r}")

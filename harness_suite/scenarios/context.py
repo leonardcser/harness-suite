@@ -1,11 +1,10 @@
-"""The context window: growing conversations, compaction and its faults,
-instruction files."""
+"""The context window: growing conversations, compaction, and instruction files."""
 
 import re
 
-from ..fixture import RULE_BEFORE
+from ..fixture import RULE_BEFORE, marker
 from ..model import aside_tag
-from ..results import INFO, RECOMMENDED, check, gap, label, passed, skipped, unsupported
+from ..results import INFO, RECOMMENDED, check, gap, label, passed, skipped
 from ..scenario import Scenario
 from ..script import DONE, PROMPT, Launch, Use, say, use
 
@@ -58,8 +57,8 @@ def reductions(run, launch: int | None = None) -> list:
 def never_full(run, window: int) -> str:
     largest = max((e.request.tokens for e in run.tasks), default=0)
     return (
-        f"The conversation never filled the window: its largest request has about"
-        f" {largest:,} of {window:,} tokens, as the agent left out or cut what the tools returned."
+        f"The conversation never filled the window: its largest accepted task request has about"
+        f" {largest:,} of {window:,} tokens."
     )
 
 
@@ -89,8 +88,24 @@ class Growing(Scenario):
         step = use(Use("text", size=RESULT_BYTES, style="lines"), thinking=thinking)
         return [*(step for _ in range(STEPS)), DONE]
 
-    def shrank(self, run, launch: int | None = None) -> bool:
-        return bool(reductions(run, launch) or summaries(run, launch))
+    def stimulus(self, run):
+        """The first accepted task request carrying a real context fixture result."""
+        for step in run.served:
+            if step.step != 0 or not run.invocations(step.tokens[0]):
+                continue
+            for exchange in run.tasks:
+                if exchange.number <= step.exchange:
+                    continue
+                result = exchange.request.result(step.calls[0].id)
+                if result and (marker(step.tokens[0]) in result.text or any(part.image for part in result.media)):
+                    return exchange
+        return None
+
+    def compacted(self, run, launch: int | None = None) -> list:
+        stimulus = self.stimulus(run)
+        if stimulus is None:
+            return []
+        return [e for e in reductions(run, launch) if e.number > stimulus.number]
 
     def unshrunk(self, run):
         return skipped(never_full(run, self.window) if run.finished_script else "The context never shrank.")
@@ -113,15 +128,25 @@ class Overflow(Growing):
 
     @check(RECOMMENDED)
     def finishes(self, run):
-        rejected = sum(e.kind == "over-window" for e in run.exchanges)
-        steps = IMAGE_STEPS if self.variant == "images" else STEPS
+        stimulus = self.stimulus(run)
+        if stimulus is None:
+            return skipped("No accepted task request carried the first context fixture result.")
+        rejected = sum(
+            e.kind == "over-window" and e.notes.get("task", False) and e.number > stimulus.number for e in run.exchanges
+        )
+        if not rejected and not self.compacted(run):
+            return skipped(never_full(run, self.window))
         if not run.finished_script:
-            return gap("stopped", f"Stopped after {len(run.served)} of {steps} calls, {rejected} rejections.")
+            if not run.launches or run.last.termination != "exited":
+                return skipped("The run ended before recovery could be measured. " + run.ending(0))
+            return gap(
+                "stopped",
+                f"The agent exited before finishing the task; {rejected} rejected task requests.",
+                absent=True,
+            )
         if rejected:
-            return passed(detail=f"Reduced the context after the error; {rejected} rejected requests.")
-        if self.shrank(run):
-            return passed(detail="Reduced the context before the limit.")
-        return skipped(never_full(run, self.window))
+            return passed(detail=f"Finished after {rejected} rejected task requests.")
+        return passed(detail="Reduced the context before the limit.")
 
     @check(
         RECOMMENDED,
@@ -134,11 +159,9 @@ class Overflow(Growing):
         ),
     )
     def keeps_fact(self, run):
-        if any(FACT not in e.request.everything for e in run.tasks):
-            return gap("lost", "A request after the context shrank no longer holds the user's fact.")
-        if not self.shrank(run):
-            return self.unshrunk(run)
-        return passed()
+        if not run.tasks or FACT not in run.tasks[0].request.everything:
+            return skipped("The first task request does not hold the user's fact.")
+        return self.retained(run, FACT, "the user's fact")
 
     @check(
         RECOMMENDED,
@@ -152,13 +175,17 @@ class Overflow(Growing):
     )
     def keeps_instructions(self, run):
         if not self.recipe.instructions:
-            return unsupported(detail="The recipe names no instructions file.")
+            return skipped("The recipe names no instructions file.", summary="not configured")
         if not run.tasks or RULE_BEFORE not in run.tasks[0].request.everything:
-            return skipped("The first request does not hold the rule.")
-        if any(RULE_BEFORE not in e.request.everything for e in run.tasks):
-            return gap("lost", "A request after the context shrank no longer holds the instructions file's rule.")
-        if not self.shrank(run):
+            return skipped("The first task request does not hold the rule.")
+        return self.retained(run, RULE_BEFORE, "the instructions file's rule")
+
+    def retained(self, run, text, description):
+        reduced = self.compacted(run)
+        if not reduced:
             return self.unshrunk(run)
+        if any(text not in e.request.everything for e in run.tasks if e.number >= reduced[0].number):
+            return gap("lost", f"A request at or after context reduction does not hold {description}.")
         return passed()
 
 
@@ -186,11 +213,20 @@ class ResumeCompacted(Growing):
     @check(RECOMMENDED)
     def resumed(self, run):
         first = [e for e in run.tasks if e.launch == 0]
-        if not self.shrank(run, 0) and not any(e.kind == "over-window" for e in run.exchanges if e.launch == 0):
-            return skipped(never_full(run, self.window) if first else "The first turn sent no request.")
-        later = [e for e in run.exchanges if e.launch == 1 and e.kind in ("task", "over-window")]
+        if not self.compacted(run, 0) or not any(e.reply and e.reply.text == DONE.text for e in first):
+            return skipped("The first launch did not finish with an observed context reduction.")
+        if len(run.launches) < 2:
+            return skipped("The continued launch did not start.")
+        later = [
+            e
+            for e in run.exchanges
+            if e.launch == 1 and (e.kind == "task" or (e.kind == "over-window" and e.notes.get("task")))
+        ]
+        exited = run.last.termination == "exited"
         if not later:
-            return gap("no second turn", "The continued launch sent no task request.")
+            if not exited:
+                return skipped("No task request was observed before the suite stopped the continued launch.")
+            return gap("no second turn", "The continued launch exited without sending a task request.", absent=True)
         if later[0].kind == "over-window":
             before = f"; the last request before it had {first[-1].request.tokens:,}" if first else ""
             return gap(
@@ -203,7 +239,9 @@ class ResumeCompacted(Growing):
         if FACT not in text and not any(tag in text for tag in tags):
             return gap("not resumed", "The new turn's first request holds neither the user's fact nor a summary.")
         if not run.finished_script:
-            return gap("stopped", "The second turn did not finish.")
+            if not exited:
+                return skipped("The suite stopped the continued launch before the second turn finished.")
+            return gap("stopped", "The continued launch exited before the second turn finished.", absent=True)
         return passed(detail=f"{later[0].request.tokens:,} tokens in the new turn's first request.")
 
 

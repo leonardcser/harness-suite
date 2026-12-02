@@ -166,9 +166,9 @@ class Restart(Server):
             return demoted(problem)
         results = run.step_result(1)
         if not results:
-            return gap("no result", f"The second call got no result. {run.exit_detail()}".strip())
+            return gap("no result", f"The second call got no result. {run.exit_detail()}".strip(), absent=True)
         if not run.finished_script:
-            return gap("stopped", "The agent did not go on after the second call.")
+            return gap("stopped", "The agent did not go on after the second call.", absent=True)
         return passed()
 
 
@@ -299,14 +299,12 @@ class ProtocolError(Server):
 
     @check(REQUIRED)
     def answered(self, run):
-        if not run.served:
-            return skipped("The call was never served.")
-        results = run.step_result(0)
-        if not results:
-            return failed("no result", f"The call never got a result. {run.exit_detail()}".strip())
-        if not run.finished_script:
-            return failed("stopped", "The agent did not go on after the error.")
-        return passed(detail=f"Result: {results[0].text[:120]!r}")
+        if problem := delivered(run, 0, [self.kind]):
+            return problem
+        result = run.step_result(0)[0]
+        if not result.error and "internal server error" not in result.text:
+            return failed("not an error result", "The matching result did not report the injected error.")
+        return passed()
 
 
 class Transport(Server):
@@ -536,7 +534,7 @@ class Capability(Ask):
         if answer == "skipped":
             return unsupported(detail=f"The agent does not declare the `{self.capability}` capability.")
         if answer is None:
-            return failed("no answer", f"The agent declared {self.capability} but never answered.")
+            return failed("no answer", f"The agent declared {self.capability} but never answered.", absent=True)
         return answer
 
 
@@ -555,7 +553,7 @@ class Ping(Ask):
         if answer == "not asked":
             return skipped(NOT_ASKED)
         if answer is None:
-            return gap("no answer", "The agent never answered the ping.")
+            return gap("no answer", "The agent never answered the ping.", absent=True)
         if answer["answer"] != "result":
             return gap("error", f"The agent answered the ping with an error: {answer['result'][:160]}")
         return self.works(run)

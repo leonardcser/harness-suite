@@ -15,10 +15,11 @@ observe from outside.
 
 Two more outcomes are not levels:
 
-- **not supported**: the agent says so itself, with a recipe that lacks the
-  setting, an `[unsupported]` reason, or an undeclared protocol capability. A
-  feature it claims that does not work fails.
-- **not measured**: the run never reached what the case judges.
+- **not supported**: the recipe gives an `[unsupported]` reason, or the agent
+  does not declare a protocol capability. A feature it claims that does not
+  work fails.
+- **not measured**: the run did not collect the evidence the case needs. A
+  missing recipe binding is **not configured**, not evidence of missing support.
 
 A case that cannot apply, such as an Anthropic stream shape on Chat, is not
 run.
@@ -61,8 +62,10 @@ setting, and no workspace trusted in advance.
   of scope, and so is what the agent did in the background while the suite
   waited.
 - **Deadlines bound the run, not the verdict.** A deadline without the evidence
-  the check needs is not measured. Do not grade latency, infer backoff from
-  silence, or treat the absence of a fixture event as proof of cleanup.
+  the check needs is not measured. A finding of absence, such as a result that
+  never came, holds only if the agent ended before the deadline. Do not grade
+  latency, infer backoff from silence, or treat the absence of a fixture event
+  as proof of cleanup.
 - **One cause, one verdict.** A case that provokes a rejected request names the
   kinds of rule in `provokes`, and that request decides only its own checks.
   `request.valid` judges every other rule.
@@ -75,8 +78,8 @@ setting, and no workspace trusted in advance.
   source are not measured.
 - **Stable, or out.** A check whose verdict differs between runs is fixed or
   removed.
-- **Levels.** Required and recommended for harm the suite can see: a hang, a
-  lost result, a rejected request, data loss, code run without consent.
+- **Levels.** Required and recommended for harm the suite can see: a lost
+  result, a rejected request, data loss, code run without consent.
   Optional for a feature that must work if present. Info only for an impactful
   difference, with a label from structural evidence.
 
@@ -186,8 +189,8 @@ Frontend: headless.
 - [x] `reasoning.late-encrypted` Reasoning goes back unchanged when Responses
   sends the encrypted content only in the final response, as some Azure
   deployments do.
-- [x] `reasoning.cut` A reply cut in its reasoning by a stream error leaves a
-  history the API accepts, and the turn finishes.
+- [x] `reasoning.cut` If the agent retries after a stream error cuts off its
+  reasoning, the reasoning history in the next task request is valid.
 
 ### 5.2 Across turns
 

@@ -55,9 +55,8 @@ class Scenario:
     proxied = False
     # The provider speaks HTTPS with a certificate signed by the supplied CA.
     tls = False
-    # The agent may fail to offer the fixture tool: a finding, not a suite
-    # error. One that lists the server's tools only after it asked the model
-    # is in a race, and the case is not measured.
+    # Some scenarios judge a missing fixture tool themselves. Otherwise its
+    # absence blocks setup, including when tools/list came too late.
     tool_may_be_missing = False
     # In the TUI, the agent may never take the prompt: a finding, not a case
     # the suite could not run.

@@ -208,7 +208,7 @@ def gated(rows: list[dict]) -> list[dict]:
     for r in rows:
         base = baseline.get(group(r))
         if r.get("uses_tools") and r["case"] != BASELINE and base and base["result"] != "pass":
-            if r["result"] in ("fail", "gap"):
+            if r["result"] in ("fail", "gap") and r["check"] != engine.VALID.id:
                 why = f"The plain tool round trip gave {base['result']} ({base['summary']}); this check gave {r['summary']}."
                 r = {**r, "result": "skip", "summary": "not measured", "detail": f"{why} {r['detail']}".strip()}
         out.append(r)

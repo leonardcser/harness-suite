@@ -24,7 +24,7 @@ SHORT = {
     "tui": "tui",
 }
 # The worst result of a cell decides how it counts.
-ORDER = ("error", "fail", "gap", "unsupported", "pass", "label", "skip")
+ORDER = ("error", "fail", "gap", "skip", "unsupported", "pass", "label")
 
 
 def where(row: dict) -> str:
@@ -34,13 +34,14 @@ def where(row: dict) -> str:
 
 def cell(rows: list[dict]) -> str:
     """One value if every case agrees; else each value and where."""
-    measured = [r for r in rows if r["result"] != "skip"] or rows
     groups: dict[str, list[str]] = defaultdict(list)
-    for row in measured:
+    for row in sorted(rows, key=lambda r: (r["result"] == "skip", ORDER.index(r["result"]))):
         groups[row["summary"]].append(where(row) or row.get("case", ""))
+    results = {r["result"] for r in rows}
+    coverage = "partial: " if "skip" in results and len(results) > 1 else ""
     if len(groups) == 1:
-        return next(iter(groups))
-    return "; ".join(f"{summary} ({','.join(places)})" for summary, places in groups.items())
+        return coverage + next(iter(groups))
+    return coverage + "; ".join(f"{summary} ({','.join(places)})" for summary, places in groups.items())
 
 
 def grid(rows: list[dict]) -> dict:
@@ -68,6 +69,11 @@ def render(rows: list[dict], width: int = 24) -> str:
             lines.append(f"{name[:37]:<38}" + "".join(f"{c[: width - 1]:<{width}}" for c in cells))
     if differ := frontends(rows):
         lines += ["", differ]
+    blocked = {
+        (r["harness"], where(r), r["detail"]) for r in rows if r["result"] == "skip" and r["summary"] == "setup blocked"
+    }
+    if blocked:
+        lines += ["", "Blocked setup:", *(f"  {agent} [{place}]: {detail}" for agent, place, detail in sorted(blocked))]
     lines += ["", totals(rows, agents)]
     return "\n".join(lines)
 
@@ -95,18 +101,20 @@ def first(per: dict) -> dict:
 
 
 def totals(rows: list[dict], agents: list[str]) -> str:
-    lines = ["Totals per agent (check variants; a variant counts by its worst case):"]
+    lines = ["Totals per agent (check variants; incomplete variants can also count as findings):"]
     table = grid(rows)
     for agent in agents:
         counts: dict = defaultdict(int)
         for per in table.values():
             results = {r["result"] for r in per.get(agent, [])}
             worst = next((r for r in ORDER if r in results), None)
-            if worst:
+            if worst and worst != "skip":
                 counts[worst] += 1
+            if "skip" in results:
+                counts["skip"] += 1
         lines.append(
             f"  {agent:<14} {counts['fail']:>3} fail, {counts['gap']:>3} gap, {counts['pass']:>3} pass,"
-            f" {counts['unsupported']:>3} unsupported, {counts['label']:>3} info, {counts['skip']:>3} not measured,"
+            f" {counts['unsupported']:>3} unsupported, {counts['label']:>3} info, {counts['skip']:>3} not fully measured,"
             f" {counts['error']:>3} suite errors"
         )
     return "\n".join(lines)
@@ -126,13 +134,31 @@ def details(rows: list[dict], results=("fail", "error", "gap")) -> str:
     return "\n".join(lines)
 
 
+def exit_status(rows: list[dict]) -> int:
+    """Distinguish failure from a run missing required evidence."""
+    if any(r["result"] in {"fail", "error"} for r in rows):
+        return 1
+    if not rows or any(r["level"] == REQUIRED and r["result"] == "skip" for r in rows):
+        return 2
+    if not any(r["result"] in {"pass", "label", "gap"} for r in rows):
+        return 2
+    return 0
+
+
 def fix_first(rows: list[dict]) -> str:
     """The required checks that fail, in the spec's order: what a new agent
     should fix first, each with its evidence."""
     titles, order = {info.id: info.title for info, _ in all_checks()}, spec.order()
     failed = [r for r in rows if r["level"] == REQUIRED and r["result"] == "fail"]
     if not failed:
-        return "Every required check passes."
+        if any(r["result"] == "error" for r in rows):
+            return "Run has suite errors."
+        required = [r for r in rows if r["level"] == REQUIRED]
+        if any(r["result"] == "skip" for r in required) or not any(r["result"] == "pass" for r in required):
+            return "Required checks are incomplete: not enough evidence for a pass."
+        if any(r["result"] == "unsupported" for r in required):
+            return "All measured required checks passed; some are unsupported."
+        return "All required checks passed."
     lines = ["Fix these first:"]
     ordered = sorted(failed, key=lambda r: (order.get(r["check"], len(order)), r["variant"], r["harness"]))
     for number, row in enumerate(ordered, 1):

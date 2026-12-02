@@ -2,7 +2,7 @@
 
 from ..fixture import marker
 from ..messages import Stream
-from ..results import INFO, RECOMMENDED, REQUIRED, check, demoted, failed, gap, label, passed, skipped
+from ..results import INFO, RECOMMENDED, REQUIRED, check, demoted, failed, gap, label, passed, skipped, unsupported
 from ..scenario import Scenario
 from ..script import DONE, TASK, Use, say, use
 
@@ -51,11 +51,11 @@ class Framing(Scenario):
 
     @check(REQUIRED, variants=STANDARD)
     def parsed(self, run):
-        if problem := understood(run, TEXT + LONG_TEXT if self.variant == "long-line" else TEXT):
-            return problem
-        if self.variant == "gzip" and not any(e.notes.get("gzip") for e in run.tasks):
-            return passed("no gzip asked", "The agent does not accept gzip, so the stream was plain.")
-        return passed()
+        if self.variant == "gzip" and run.served:
+            calls = {s.exchange for s in run.served if s.step == 0}
+            if not any(e.number in calls and e.notes.get("gzip") for e in run.tasks):
+                return unsupported(detail="The client did not negotiate gzip for the streamed call.")
+        return understood(run, TEXT + LONG_TEXT if self.variant == "long-line" else TEXT) or passed()
 
     @check(
         RECOMMENDED,
@@ -82,7 +82,7 @@ def understood(run, text: str = TEXT):
         return skipped("The reply with the call was never served.")
     results = run.step_result(0)
     if not results:
-        return failed("no result", "The tool call was not parsed or its result never came back.")
+        return failed("no result", "The tool call was not parsed or its result never came back.", absent=True)
     if marker(run.tokens(0)[0]) not in results[0].text:
         return failed("wrong result")
     follow = next((r for r in run.requests if r.result(run.calls[-1].id)), None)
@@ -130,12 +130,12 @@ def assembled(run):
                 return failed("arguments lost", f"The fixture ran {empty} times with no arguments at all.")
             if echoed := echoed_without(run, token):
                 return failed("arguments lost", f"The agent sent the call back with {echoed[:80]!r}, without them.")
-            return failed("call lost", f"The fixture never ran for call {number} of 3.")
+            return failed("call lost", f"The fixture never ran for call {number} of 3.", absent=True)
         got = calls[0]["arguments"].get("value")
         if got != value:
             return failed("mixed up", f"Call {number} of 3 ran with {str(got)[:60]!r}, not its own arguments.")
     if len(run.step_result(0)) < len(VALUES):
-        return failed("no result", "Not every result came back to the model.")
+        return failed("no result", "Not every result came back to the model.", absent=True)
     return None
 
 
@@ -258,7 +258,7 @@ class EndedEarly(Scenario):
         if asked_again(run, first):
             return "asked again", ""
         if not run.ended:
-            return "no exit", f"The agent still ran {self.timeout:.0f} s after the reply."
+            return "no exit", run.ending(0)
         if run.last.exit != 0:
             return "exit status", run.exit_detail()
         return "exit 0", "The agent exited with status 0 and did not ask the model again."
@@ -268,6 +268,8 @@ class EndedEarly(Scenario):
         if (found := self.ending(run)) is None:
             return skipped("The early end was never served.")
         summary, detail = found
+        if summary == "no exit":
+            return skipped(detail)
         if summary in ("asked again", "exit status"):
             return passed(summary, detail)
         return gap(summary, detail)

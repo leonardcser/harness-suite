@@ -28,8 +28,9 @@ uv run python -m harness_suite export results/RUN [results/RERUN] RUN.json
 - `--frontend`: `headless` or `tui`.
 - `--jobs`: cases at once.
 
-The exit code is 1 if a check fails or the suite errors. Ctrl-C stops every
-agent the run started.
+The exit code is 0 for a measured run with no failures, 1 if a check fails or
+there is a suite error, and 2 if required evidence is missing and there are no
+failures. Ctrl-C stops every agent the run started.
 
 ## New agent
 

@@ -133,7 +133,7 @@ def main() -> int:
         else:
             print(report.render(rows))
         print(f"\nResults: {output}")
-        return 1 if any(r["result"] in {"fail", "error"} for r in rows) else 0
+        return report.exit_status(rows)
     if args.command == "export":
         manifest, rows = runner.combine(args.runs)
         args.output.parent.mkdir(parents=True, exist_ok=True)

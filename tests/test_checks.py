@@ -93,9 +93,9 @@ SUMMARIES = [
     ("stream.empty-reply", "empty", "exit status"),
     ("workspace.mcp-config", "default", "pass"),
 ]
-# What the clean agent lacks: its recipe configures no effort setting.
-NOT_MEASURED: set[str] = set()
-UNSUPPORTED = {"mcp.sampling", "session.switch-effort", "settings.effort"}
+# The fake recipe does not configure effort, and the agent does not declare MCP sampling.
+NOT_MEASURED = {"session.switch-effort", "settings.effort"}
+UNSUPPORTED = {"mcp.sampling"}
 
 
 class EveryCase(unittest.TestCase):
@@ -460,7 +460,7 @@ class DefectiveAgent(unittest.TestCase):
         self.assertEqual(row["summary"], "key missing", row)
 
     def test_answer_on_stdout(self):
-        self.assertCaught("cli.answer", "long", "--cut-output", summary="cut or changed")
+        self.assertCaught("cli.answer", "long", "--cut-output", summary="changed")
         self.assertCaught("cli.no-escapes", "unicode", "--color", result="gap", summary="escape codes")
 
     def test_agent_that_ignores_the_proxy_is_not_measured(self):
