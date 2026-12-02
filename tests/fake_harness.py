@@ -255,12 +255,13 @@ class Stdio(Mcp):
 
     def read(self, process) -> None:
         """Each message, one per line; a line that is not JSON is skipped,
-        or with --mcp-strict-lines ends the reader."""
+        or with --mcp-strict-lines closes the transport."""
         for line in process.stdout:
             try:
                 message = json.loads(line)
             except ValueError:
                 if flag("--mcp-strict-lines"):
+                    process.kill()
                     return
                 continue
             self.receive(message)

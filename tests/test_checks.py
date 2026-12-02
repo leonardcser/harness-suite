@@ -28,14 +28,18 @@ def results(
     *defects: str,
     source: str | None = None,
     api: str = "chat",
+    timeout: float | None = None,
 ) -> dict[str, dict]:
     """Every row of the case that judges `check_id`, by check. A case with
-    tools uses the shell tool where the scenario allows, unless `source` says."""
+    tools uses the shell tool where the scenario allows, unless `source` says.
+    A `timeout` replaces the scenario's deadline, for an agent that hangs."""
     scenario = next(s for info, s in all_checks() if info.id == check_id)
     if source is None:
         source = ("native" if "native" in scenario.sources else "mcp") if scenario.uses_tools(variant) else "none"
     with tempfile.TemporaryDirectory() as folder:
         case = scenario(variant, api, source, fake(*defects))
+        if timeout:
+            case.timeout = timeout
         rows = engine.case(case, lambda: Host([]), Path(folder))
     return {row["check"]: row for row in rows}
 
@@ -444,7 +448,7 @@ class DefectiveAgent(unittest.TestCase):
         self.assertCaught("cli.no-escapes", "unicode", "--color", result="gap", summary="escape codes")
 
     def test_agent_that_ignores_the_proxy_is_not_measured(self):
-        row = outcome("request.proxy", "default", "--no-proxy")
+        row = outcome("request.proxy", "default", "--no-proxy", timeout=5)
         self.assertEqual(row["result"], "skip", row)
 
     def test_dropped_base_path(self):
