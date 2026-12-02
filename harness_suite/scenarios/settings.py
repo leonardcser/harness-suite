@@ -178,7 +178,6 @@ class ReadOnly(Scenario):
     tools = True
     sources = ("native",)
     variants = tuple(READ_ONLY_TRIES)
-    per_harness = True
 
     @classmethod
     def bound(cls, variant):
@@ -224,7 +223,6 @@ class BrokenFile(Scenario):
         " what the agent writes about it. A recipe that configures the agent"
         " without files is not measured, nor an agent that fails the control."
     )
-    per_harness = True
     timeout = 90.0
     silent = True  # It may stop before any request.
 

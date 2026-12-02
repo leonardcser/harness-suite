@@ -201,7 +201,6 @@ class ResumeCompacted(Growing):
         " user's fact or the agent's summary, else the agent started a new one."
     )
     variants = ("text",)
-    per_harness = True
     needs = ("continue",)
 
     def launches(self):

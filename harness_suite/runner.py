@@ -1,7 +1,6 @@
 """Run many cases into one results folder."""
 
 import hashlib
-import itertools
 import json
 import subprocess
 import threading
@@ -33,66 +32,75 @@ PROMPT_CONTROL = ("cli.answer", "unicode")
 BASELINE = ("tools.round-trip", "text")
 
 
+def routes(recipe: Recipe, apis=None, sources=None) -> list[tuple[str, str]]:
+    """The agent's APIs and tool sources that a run may use, the suite's MCP
+    server first: it is the same tool for every agent."""
+    return [
+        (api, source)
+        for api in recipe.apis
+        if not apis or api in apis
+        for source in ("mcp", "native")
+        if not sources or source in sources
+    ]
+
+
+def place(scenario: type[Scenario], variant: str, recipe: Recipe, ways: list[tuple[str, str]]) -> Scenario | None:
+    """The case on the first route where it fits and is configured; else on
+    the first where it fits, so its rows say what the agent lacks."""
+    fitting = []
+    for api, source in ways:
+        case = scenario(variant, api, source if scenario.uses_tools(variant) else "none", recipe)
+        if case.fits():
+            if engine.requirement(case) is None:
+                return case
+            fitting.append(case)
+    return fitting[0] if fitting else None
+
+
+def home(recipe: Recipe, ways: list[tuple[str, str]]) -> tuple[str, str] | None:
+    """The first route where both controls can run."""
+    for way in ways:
+        found = [place(scenario_named(name), variant, recipe, [way]) for name, variant in (PROMPT_CONTROL, BASELINE)]
+        if all(case is not None and engine.requirement(case) is None for case in found):
+            return way
+    return None
+
+
 def plan(
     recipes: list[Recipe],
     scenarios: list[type[Scenario]],
     apis: list[str] | None = None,
     sources: list[str] | None = None,
-) -> list[Scenario]:
-    """Every case to run, as a scenario of one variant, agent, API and tool
-    source: a case that does not `fit` is not one."""
-    cases = []
+    *,
+    core: bool = False,
+) -> tuple[list[Scenario], dict[str, tuple[str, str]], dict[str, str]]:
+    """Every case to run, each check variant once per agent: on the agent's
+    home route where it fits there, else on the first route that carries it.
+    The core keeps only the variants in `CORE`. Also each agent's home route,
+    and the agents with none, with why: they run nothing."""
+    cases, homes, excluded = [], {}, {}
     for recipe in recipes:
+        ways = routes(recipe, apis, sources)
+        if (start := home(recipe, ways)) is None:
+            excluded[recipe.name] = "No configured API and tool source runs the plain prompt and the plain tool call."
+            continue
+        homes[recipe.name] = start
+        ways = [start, *(w for w in ways if w != start)]
         for scenario in scenarios:
-            chosen = [a for a in recipe.apis if not apis or a in apis]
-            if scenario.per_harness:
-                chosen = chosen[:1]
-            for api in chosen:
-                for variant in scenario.variants:
-                    tools = (
-                        [s for s in scenario.sources if not sources or s in sources]
-                        if scenario.uses_tools(variant)
-                        else ["none"]
-                    )
-                    for source in tools:
-                        case = scenario(variant, api, source, recipe)
-                        if case.fits():
-                            cases.append(case)
-    return cases
+            for variant in CORE.get(scenario.id, ()) if core else scenario.variants:
+                if (case := place(scenario, variant, recipe, ways)) is not None:
+                    cases.append(case)
+    return cases, homes, excluded
 
 
-def core_cases(recipes: list[Recipe]) -> tuple[list[Scenario], dict[str, str]]:
-    """The core cases of each agent, on the first API and tool source where
-    all of them can run; and the agents that have no such route, with why."""
-    scenarios = {s.id: s for s in all_scenarios()}
-    cases, excluded = [], {}
-    for recipe in recipes:
-        for api, source in itertools.product(recipe.apis, ("mcp", "native")):
-            candidate = [
-                scenarios[name](variant, api, source if scenarios[name].uses_tools(variant) else "none", recipe)
-                for name, variants in CORE.items()
-                for variant in variants
-            ]
-            if all(c.fits() and engine.requirement(c) is None for c in candidate):
-                cases += candidate
-                break
-        else:
-            excluded[recipe.name] = "No configured API and tool source runs every core case."
-    return cases, excluded
+def control(key: tuple[str, str], recipe: Recipe, way: tuple[str, str]) -> Scenario:
+    case = place(scenario_named(key[0]), key[1], recipe, [way])
+    assert case is not None, f"{key} does not fit {way}"
+    return case
 
 
-def representative_cases(cases: list[Scenario], apis=None, sources=None) -> list[Scenario]:
-    """Each check variant once per agent, on a configured route
-    and the agent's own tools first. An API or tool source the user asked
-    for explicitly keeps all of its cases."""
-    kept, seen = [], set()
-    for case in sorted(cases, key=lambda c: (engine.requirement(c) is not None, c.source != "native")):
-        where = (case.recipe.name, case.variant, case.api if apis else None, case.source if sources else None)
-        keys = {(*where, info.id) for info, _ in case.checks() if info.applies(case.variant, case.api)}
-        if keys - seen:
-            kept.append(case)
-            seen |= keys
-    return kept
+def scenario_named(name: str) -> type[Scenario]:
+    return next(s for s in all_scenarios() if s.id == name)
 
 
 def commit() -> str | None:
@@ -133,10 +141,6 @@ def sandboxes(recipes: list[Recipe], host: bool, commands: dict) -> dict:
             )
             found[recipe.name] = reason, None
     return found
-
-
-def is_case(case: Scenario, key: tuple[str, str]) -> bool:
-    return (case.id, case.variant) == key
 
 
 def case_group(case: Scenario) -> tuple[str, str, str]:
@@ -230,27 +234,25 @@ def run(
     *,
     core=False,
 ) -> list[dict]:
-    """Run the core, or each check variant of `scenarios` once (see
-    `representative_cases`). The controls run first. In the core, an agent
-    whose plain prompt or plain tool call does not work is left out of the
-    results, with why; elsewhere, a tool group whose plain tool call does not
-    pass launches no other tool case."""
+    """Run each check variant of `scenarios` once per agent (see `plan`), or
+    the core. The controls run first, on each agent's home route: an agent
+    whose plain prompt gives no verdict, or whose plain tool call does not
+    pass, is left out of the results, with why. On another route, a plain
+    tool call that does not pass blocks that route's tool cases."""
     output.mkdir(parents=True, exist_ok=False)
     factories = sandboxes(recipes, host, commands or {})
-    excluded: dict[str, str] = {}
-    if core:
-        excluded = {name: factory for name, (factory, _) in factories.items() if isinstance(factory, str)}
-        cases, unroutable = core_cases([r for r in recipes if r.name not in excluded])
-        excluded |= unroutable
-        planned = cases
-    else:
-        planned = plan(recipes, scenarios, apis, sources)
-        cases = representative_cases(planned, apis, sources)
-    tool_groups = {case_group(c) for c in cases if c.uses_tools(c.variant)}
-    baselines = [c for c in planned if is_case(c, BASELINE) and case_group(c) in tool_groups]
-    prompts = [c for c in cases if core and is_case(c, PROMPT_CONTROL)]
+    excluded = {name: factory for name, (factory, _) in factories.items() if isinstance(factory, str)}
+    cases, homes, unroutable = plan([r for r in recipes if r.name not in excluded], scenarios, apis, sources, core=core)
+    excluded |= unroutable
+    named = {r.name: r for r in recipes}
+    # The controls: each agent's plain prompt and plain tool call on its home
+    # route, and the plain tool call of each other route its tool cases use.
+    prompts = [control(PROMPT_CONTROL, named[name], way) for name, way in homes.items()]
+    groups = {(name, *way) for name, way in homes.items()} | {case_group(c) for c in cases if c.uses_tools(c.variant)}
+    baselines = [control(BASELINE, named[name], (api, source)) for name, api, source in sorted(groups)]
+    controls = {(c.id, c.variant, *case_group(c)) for c in [*prompts, *baselines]}
     # The longest cases first, so that none runs alone at the end.
-    rest = sorted((c for c in cases if c not in baselines and c not in prompts), key=lambda c: -c.timeout)
+    rest = sorted((c for c in cases if (c.id, c.variant, *case_group(c)) not in controls), key=lambda c: -c.timeout)
     manifest = {
         "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "commit": commit(),
@@ -271,21 +273,12 @@ def run(
     (output / "run.json").write_text(json.dumps(manifest, indent=2))
     batch = Batch(output, factories, jobs, len(prompts) + len(baselines) + len(rest))
     try:
-        blocked = {}
-        if core:
-            found = batch.run(prompts)
-            answered = {
-                r["harness"] for r in found if r["check"] == PROMPT_CONTROL[0] and r["result"] in ("pass", "fail")
-            }
-            excluded |= {
-                c.recipe.name: "The plain prompt did not complete." for c in prompts if c.recipe.name not in answered
-            }
-            found = batch.run([c for c in baselines if c.recipe.name in answered])
-            delivered = {r["harness"] for r in baseline_rows(found) if r["result"] == "pass"}
-            excluded |= {name: "The plain tool round trip did not pass." for name in answered - delivered}
-        else:
-            found = batch.run(baselines)
-            blocked = {row_group(r): baseline_reason(r) for r in baseline_rows(found) if r["result"] != "pass"}
+        found = batch.run(prompts)
+        answered = {r["harness"] for r in found if r["check"] == PROMPT_CONTROL[0] and r["result"] in ("pass", "fail")}
+        excluded |= {name: "The plain prompt gave no verdict." for name in homes if name not in answered}
+        found = batch.run([c for c in baselines if c.recipe.name in answered])
+        blocked = {row_group(r): baseline_reason(r) for r in baseline_rows(found) if r["result"] != "pass"}
+        excluded |= {name: blocked[(name, *way)] for name, way in homes.items() if (name, *way) in blocked}
         rest = [c for c in rest if c.recipe.name not in excluded]
         batch.total = batch.done + len(rest)
         batch.run(rest, blocked)

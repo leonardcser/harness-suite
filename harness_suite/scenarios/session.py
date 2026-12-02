@@ -158,7 +158,6 @@ class SwitchApi(TwoTurns):
         " results and reasoning."
     )
     variants = tuple(PAIRS)
-    per_harness = True
     needs = ("continue", "two-apis")
 
     def unsupported(self):

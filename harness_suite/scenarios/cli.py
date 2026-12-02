@@ -134,7 +134,6 @@ class Controlled(Scenario):
     """A normal launch, then the launch under test on its own track."""
 
     silent = True
-    per_harness = True
 
     def launches(self):
         return [Launch(timeout=60.0), self.tested()]

@@ -1,9 +1,12 @@
 """Run real scenarios against the fake agent, clean and with known defects."""
 
 import copy
+import io
+import itertools
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -115,21 +118,23 @@ CORE_DEFECTS = {
 
 class EveryCase(unittest.TestCase):
     """A harness needs only its recipe: every case of every scenario runs on
-    the clean fake agent, on each API, in one run."""
+    the clean fake agent, in one run per API and tool source."""
 
     @classmethod
     def setUpClass(cls):
         scenarios = list(dict.fromkeys(scenario for _, scenario in all_checks()))
+        cls.rows = []
         with tempfile.TemporaryDirectory() as folder:
-            cls.rows = runner.run(
-                Path(folder, "run"),
-                [fake()],
-                scenarios,
-                apis=list(recipe.APIS),
-                sources=["native", "mcp"],
-                host=True,
-                jobs=limits.jobs(),
-            )
+            for api, source in itertools.product(recipe.APIS, ("mcp", "native")):
+                cls.rows += runner.run(
+                    Path(folder, f"{api}-{source}"),
+                    [fake()],
+                    scenarios,
+                    apis=[api],
+                    sources=[source],
+                    host=True,
+                    jobs=limits.jobs(),
+                )
 
     def test_nothing_fails(self):
         bad = [r for r in self.rows if r["result"] in ("error", "fail", "gap")]
@@ -161,7 +166,8 @@ class EveryCase(unittest.TestCase):
 
 class IdleAgent(unittest.TestCase):
     """An agent that does nothing passes nothing: each case first proves that
-    what it judges happened. Only a refusal at once passes on `false`."""
+    what it judges happened. Only a refusal at once passes on `false`. The
+    cases run without the controls, which would leave such an agent out."""
 
     def test_passes_nothing(self):
         scenarios = list(dict.fromkeys(scenario for _, scenario in all_checks()))
@@ -170,33 +176,51 @@ class IdleAgent(unittest.TestCase):
             with self.subTest(command[0]), tempfile.TemporaryDirectory() as folder:
                 data = copy.deepcopy(clean.data)
                 data["command"] = command
-                rows = runner.run(
-                    Path(folder, "run"), [recipe.Recipe(clean.path, data)], scenarios, host=True, jobs=limits.jobs()
-                )
+                idle = recipe.Recipe(clean.path, data)
+                cases, _, _ = runner.plan([idle], scenarios)
+                batch = runner.Batch(Path(folder), runner.sandboxes([idle], True, {}), limits.jobs(), len(cases))
+                with redirect_stdout(io.StringIO()):
+                    rows = batch.run(cases)
+                batch.close()
+                self.assertTrue(rows)
                 passing = [r for r in rows if r["result"] in ("pass", "label") and r["check"] not in allowed]
                 self.assertEqual(passing, [], "\n".join(f"{r['case']} {r['check']}: {r['summary']}" for r in passing))
 
 
 class CaseSelection(unittest.TestCase):
-    def test_default_keeps_every_check_without_the_cross_product(self):
-        planned = runner.plan([fake()], all_scenarios())
+    def test_each_check_variant_runs_once_on_the_home_route_where_it_fits(self):
+        cases, homes, excluded = runner.plan([fake()], all_scenarios())
+        self.assertEqual((homes, excluded), ({"fake": ("chat", "mcp")}, {}))
+        keys = [(c.id, c.variant) for c in cases]
+        self.assertEqual(len(keys), len(set(keys)))
+        wanted = {(s.id, v) for s in all_scenarios() for v in s.variants}
+        self.assertEqual(
+            set(keys),
+            {k for k in wanted if runner.place(runner.scenario_named(k[0]), k[1], fake(), runner.routes(fake()))},
+        )
+        for case in cases:
+            on_home = runner.place(type(case), case.variant, fake(), [("chat", "mcp")])
+            if on_home is not None and engine.requirement(on_home) is None:
+                self.assertEqual((case.api, case.source), (on_home.api, on_home.source), case.id)
 
-        def covered(cases):
-            return {(info.id, c.variant) for c in cases for info, _ in c.checks() if info.applies(c.variant, c.api)}
-
-        selected = runner.representative_cases(planned)
-        self.assertEqual(covered(selected), covered(planned))
-        self.assertLess(len(selected), len(planned) // 2)
-
-    def test_explicit_api_and_tool_choices_keep_the_full_selection(self):
-        planned = runner.plan([fake()], all_scenarios(), list(recipe.APIS), ["native", "mcp"])
-        self.assertEqual(set(runner.representative_cases(planned, recipe.APIS, ("native", "mcp"))), set(planned))
+    def test_filters_narrow_the_routes(self):
+        cases, homes, _ = runner.plan([fake()], all_scenarios(), ["anthropic"], ["native"])
+        self.assertEqual(homes, {"fake": ("anthropic", "native")})
+        self.assertEqual({c.api for c in cases}, {"anthropic"})
+        self.assertLessEqual({c.source for c in cases}, {"native", "none"})
 
     def test_core_runs_every_core_variant_on_one_route(self):
-        cases, excluded = runner.core_cases([fake()])
+        cases, _, excluded = runner.plan([fake()], all_scenarios(), core=True)
         self.assertEqual(excluded, {})
         self.assertEqual({(c.id, c.variant) for c in cases}, {(k, v) for k, vs in runner.CORE.items() for v in vs})
-        self.assertEqual(len({(c.api, c.source) for c in cases if c.uses_tools(c.variant)}), 1)
+        self.assertEqual(len({(c.api, c.source) for c in cases}), 2, "the home route, and no tools on its API")
+
+    def test_an_agent_without_tools_has_no_home(self):
+        data = copy.deepcopy(fake().data)
+        del data["mcp"], data["native"]
+        cases, homes, excluded = runner.plan([recipe.Recipe(fake().path, data)], all_scenarios())
+        self.assertEqual((cases, homes), ([], {}))
+        self.assertIn("fake", excluded)
 
 
 class EveryApi(unittest.TestCase):

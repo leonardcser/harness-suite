@@ -37,8 +37,8 @@ failures. Ctrl-C stops every agent the run started.
 
 1. Run the core: `run --harness NAME`. It prints the grid and "Fix these first",
    in the spec's order.
-2. Run every check: `--check all`. Each check variant runs once, on a configured
-   API and the agent's own tools first.
+2. Run every check: `--check all`. Each check variant runs once, on the agent's
+   home route where it can (see [results](results.md#core-and-controls)).
 
 ## Own agent
 

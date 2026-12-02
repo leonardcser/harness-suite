@@ -32,7 +32,6 @@ class Scenario:
     features: tuple[str, ...] = ()
     binds: tuple[str, ...] = ()  # The agent's own tools it calls, as `[native.KIND]`, like "read".
     apis: tuple[str, ...] | None = None
-    per_harness = False  # Run on the agent's first API only.
     window = 200_000  # The advertised context window, in tokens.
     timeout = 60.0
     max_requests = 40

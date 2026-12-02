@@ -197,29 +197,41 @@ class RunVerdict(unittest.TestCase):
             self.assertTrue(list(path.glob("cases/**/cli.answer/unicode/result.json")))
         self.assertEqual(launched.call_count, 1)
 
-    def test_failed_tool_control_blocks_dependent_launches(self):
+    def controlled(self, scenarios: list, failing: str) -> tuple[list[dict], list[tuple]]:
+        """Run `scenarios` on the fake, where only the plain tool call over the
+        `failing` tool source fails; the rows, and each launched case."""
         harness = recipe.load(str(Path(__file__).with_name("fake.toml")))
+        launched = []
 
-        def execute(case, *_):
-            self.assertEqual((case.id, case.variant), ("tools.round-trip", "text"))
-            return None, "fixture unavailable"
+        def case(scenario, _, folder, blocked=None):
+            key = (scenario.id, scenario.variant, scenario.source)
+            if not blocked:
+                launched.append(key)
+            fails = (scenario.id, scenario.variant) == runner.BASELINE and scenario.source == failing
+            result = "skip" if blocked else "fail" if fails else "pass"
+            row = {"harness": harness.name, "api": scenario.api, "tools": scenario.source, "level": "required"}
+            row |= {"case": f"{scenario.id}/{scenario.variant}", "check": scenario.id, "variant": scenario.variant}
+            return [{**row, "result": result, "summary": result, "detail": blocked or ""}]
 
         with (
             tempfile.TemporaryDirectory() as folder,
-            patch.object(engine, "execute", side_effect=execute) as launched,
+            patch.object(engine, "case", side_effect=case),
             patch.object(limits, "wait_for_room"),
             redirect_stdout(io.StringIO()),
         ):
-            rows = runner.run(
-                Path(folder, "run"),
-                [harness],
-                [RoundTrip, Framing],
-                apis=["chat"],
-                sources=["native"],
-                host=True,
-            )
-        self.assertEqual(launched.call_count, 1)
-        framing = [r for r in rows if r["check"] == "stream.framing"]
-        self.assertTrue(framing)
-        self.assertEqual({r["result"] for r in framing}, {"skip"})
-        self.assertTrue(all("plain tool round trip" in r["detail"] for r in framing))
+            rows = runner.run(Path(folder, "run"), [harness], scenarios, apis=["chat"], host=True)
+        return rows, launched
+
+    def test_failed_home_tool_control_excludes_the_agent(self):
+        rows, launched = self.controlled([RoundTrip, Framing], failing="mcp")
+        self.assertEqual(rows, [])
+        self.assertEqual(launched, [("cli.answer", "unicode", "none"), ("tools.round-trip", "text", "mcp")])
+
+    def test_failed_tool_control_on_another_route_blocks_its_cases(self):
+        stale = runner.scenario_named("files.edit-stale")
+        rows, launched = self.controlled([stale, Framing], failing="native")
+        self.assertNotIn(("files.edit-stale", "default", "native"), launched)
+        blocked = [r for r in rows if r["check"] == "files.edit-stale"]
+        self.assertEqual([r["result"] for r in blocked], ["skip"])
+        self.assertIn("plain tool round trip", blocked[0]["detail"])
+        self.assertEqual({r["result"] for r in rows if r["check"] == "stream.framing"}, {"pass"})

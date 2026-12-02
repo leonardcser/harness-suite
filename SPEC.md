@@ -64,7 +64,8 @@ setting, and no workspace trusted in advance.
 - **A control for every recipe action.** A setting the recipe applies, such as
   trust, is proven to take effect in the same case.
 - **One baseline.** Every tool case builds on `tools.round-trip` `text`. Where
-  it does not pass, the other tool cases of that agent, API and tool source are not measured.
+  it does not pass, the agent's other tool cases on that API and tool source are
+  not measured.
 - **Stable, or out.** A check whose verdict differs between runs is fixed or
   removed. `dev/compare.py` finds them.
 - **Levels.** Required and recommended for harm the suite can see: a lost

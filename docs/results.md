@@ -30,13 +30,18 @@ Every case comes from the [spec](../SPEC.md).
 
 ## Core and controls
 
-A run without filters is the core: the checks in `runner.CORE`, on one API and
-tool source per agent, the same for every agent. Each core check has a test with
-a defective agent that it catches.
+A run without filters is the core: the check variants in `runner.CORE`, the same
+for every agent. Each core check has a test with a defective agent that it
+catches.
 
-Two controls run first. In the core, an agent whose plain prompt (`cli.answer`
-`unicode`) gives no verdict, or whose plain tool call (`tools.round-trip`
-`text`) does not pass, is left out of the results; the reason is in `run.json`
-under `excluded`. In other runs, a tool group (agent, API and tool source) whose
-plain tool call does not pass launches no other tool case: those cases are not
-measured.
+Every run measures each check variant once per agent. Each agent has a home
+route: its first API and tool source, the suite's MCP server first, where both
+controls can run. A case runs there, or on the first route that carries it, such
+as an API that only one check reads. `--api` and `--tools` narrow the routes.
+
+The controls run first on the home route. An agent whose plain prompt
+(`cli.answer` `unicode`) gives no verdict, or whose plain tool call
+(`tools.round-trip` `text`) does not pass, is left out of the results; the
+reason is in `run.json` under `excluded`. On any other route that tool cases
+use, the plain tool call runs first too, and if it does not pass, those cases
+are not measured.
