@@ -395,6 +395,8 @@ def lines(response):
     unpack = zlib.decompressobj(wbits=31) if response.headers.get("Content-Encoding") == "gzip" else None
     buffer = b""
     while chunk := response.read1(65536):
+        if flag("--decode-reads"):
+            chunk = chunk.decode(errors="replace").encode()  # Each read decoded alone.
         buffer += unpack.decompress(chunk) if unpack else chunk
         *done, buffer = buffer.split(b"\n")
         yield from done

@@ -317,9 +317,9 @@ class Handler(BaseHTTPRequestHandler):
                 log.write(data)
                 if packer:
                     data = packer.compress(data) + packer.flush(zlib.Z_SYNC_FLUSH)
-                self.write(data, stream.chunk)
+                self.write(data, stream.split)
             if packer:
-                self.write(packer.flush(), None)
+                self.write(packer.flush(), False)
         if stream.cut_after is not None:
             exchange.outcome = "cut"
             self.connection.shutdown(socket.SHUT_RDWR)
@@ -327,17 +327,29 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"0\r\n\r\n")  # The end of the chunked body.
             self.wfile.flush()
 
-    def write(self, data: bytes, chunk: int | None) -> None:
-        """Send stream data as HTTP chunks of at most `chunk` bytes."""
+    def write(self, data: bytes, split: bool) -> None:
+        """Send stream data as one HTTP chunk, or `split` into `pieces`, each
+        in its own chunk after a pause, so the client reads them apart."""
         if not data:
             return  # An empty chunk would end the body.
-        size = chunk or len(data)
-        for start in range(0, len(data), size):
-            piece = data[start : start + size]
+        for piece in pieces(data) if split else [data]:
             self.wfile.write(b"%x\r\n%s\r\n" % (len(piece), piece))
             self.wfile.flush()
-            if chunk:
+            if split:
                 time.sleep(0.002)
+
+
+def pieces(data: bytes) -> list[bytes]:
+    """`data` cut where a stream reader can go wrong: in each line's field
+    name, in the middle of each line, inside each multi-byte character, and
+    at each line end, so the blank line that ends an event comes alone."""
+    points, start = set(), 0
+    for line in data.splitlines(keepends=True):
+        points |= {start + 2, start + len(line) // 2, start + len(line)}
+        start += len(line)
+    points |= {i + 1 for i, byte in enumerate(data) if byte >= 0xC0}
+    points = sorted(p for p in points if 0 < p < len(data))
+    return [data[a:b] for a, b in zip([0, *points], [*points, len(data)], strict=True)]
 
 
 def split(url: str) -> tuple[str, int | None]:

@@ -1,5 +1,6 @@
 """The fake provider's connections behave as a real server's do."""
 
+import itertools
 import json
 import socket
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from harness_suite.messages import Reply
-from harness_suite.provider import Provider
+from harness_suite.provider import Provider, pieces
 from harness_suite.recipe import MODELS
 
 BODY = json.dumps({"model": MODELS[0], "messages": [{"role": "user", "content": "hi"}]}).encode()
@@ -39,6 +40,19 @@ class Connections(unittest.TestCase):
                 connection.sendall(REQUEST)
                 self.assertIn(b"Connection: close", answer(connection))
                 self.assertEqual(connection.recv(1), b"")
+
+
+class Split(unittest.TestCase):
+    def test_pieces_cut_each_line_and_multi_byte_character(self):
+        data = 'data: {"text": "café 👩‍💻"}\n\n'.encode()
+        cut = pieces(data)
+        self.assertEqual(b"".join(cut), data)
+        ends = set(itertools.accumulate(len(p) for p in cut))
+        starts = [i for i, byte in enumerate(data) if byte >= 0xC0]
+        self.assertEqual(len(starts), 4)
+        self.assertTrue(all(i + 1 in ends for i in starts), "a multi-byte character came whole")
+        self.assertIn(2, ends, "the field name came whole")
+        self.assertEqual(cut[-1], b"\n", "the blank line that ends the event came with its line")
 
 
 if __name__ == "__main__":

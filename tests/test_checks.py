@@ -259,6 +259,9 @@ class DefectiveAgent(unittest.TestCase):
                 self.assertIn(variant, runner.CORE[check])
                 self.assertCaught(check, variant, defect, result, summary)
 
+    def test_characters_split_across_reads(self):
+        self.assertCaught("stream.framing", "byte-split", "--decode-reads")
+
     def test_banner_line_ends_the_reader(self):
         self.assertCaught("mcp.framing", "banner", "--mcp-strict-lines", result="gap", source="mcp")
 

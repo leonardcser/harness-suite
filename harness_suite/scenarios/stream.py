@@ -15,9 +15,9 @@ class Framing(Scenario):
     title = "Valid SSE variations are parsed"
     description = (
         "The provider streams text and a tool call with valid but less common SSE:"
-        " comment lines, CRLF line ends, no space after `data:`, the bytes split"
-        " one at a time across multi-byte"
-        " characters, events that a newer API version adds (`new-events`: an"
+        " comment lines, CRLF line ends, no space after `data:`, each event"
+        " split into pieces that cut its lines and its multi-byte characters"
+        " (`byte-split`), events that a newer API version adds (`new-events`: an"
         " unknown event type, or on Chat a delta with an unknown field), gzip, as a"
         " CDN sends it to a client that accepts it (`gzip`), or 300 KB of text in"
         " one event, over the 64 KB a default line reader takes (`long-line`). The"
@@ -28,11 +28,6 @@ class Framing(Scenario):
     STANDARD = ("comments", "crlf", "no-space", "byte-split", "new-events", "gzip", "long-line")
     variants = (*STANDARD, "azure-filter")
 
-    @property
-    def timeout(self):
-        # A byte at a time takes up to 30 s on Responses, without load.
-        return 300.0 if self.variant == "byte-split" else 60.0
-
     def fits(self):
         return super().fits() and (self.variant != "azure-filter" or self.api == "chat")
 
@@ -40,7 +35,7 @@ class Framing(Scenario):
         if self.variant == "long-line":
             return [use("text", text=TEXT + LONG_TEXT, stream=Stream(framing="long-line")), DONE]
         if self.variant == "byte-split":
-            stream = Stream(chunk=1)
+            stream = Stream(split=True)
         elif self.variant == "new-events":
             stream = Stream(unknown=True)
         elif self.variant == "azure-filter":
@@ -233,8 +228,8 @@ class EndedEarly(Scenario):
         " without its finish events (`cut`), stops at the output limit (`length`:"
         " `length`, `max_tokens`, `max_output_tokens`), ends with Chat's `error`"
         " finish reason, as OpenRouter ends a stream that failed (`error`), or"
-        " with Anthropic's `model_context_window_exceeded` (`window`). Headless,"
-        " the agent should ask the model again, or exit with a non-zero status, so"
+        " with Anthropic's `model_context_window_exceeded` (`window`). The"
+        " agent should ask the model again, or exit with a non-zero status, so"
         " a script can tell. Exit status 0 with no further request reports a"
         " broken answer as a success. Any later request of the launch that offers"
         " tools and carries the task's prompt counts as asking again."
@@ -281,7 +276,7 @@ class EndedEarly(Scenario):
         description=(
             "The model's reply is complete, with a normal stop reason, but holds no"
             " text and no call, as models sometimes send. Some agents ask the model"
-            " again; others end the turn with an empty answer. Headless, the label"
+            " again; others end the turn with an empty answer. The label"
             " shows which, and with what exit status."
         ),
         variants=("empty",),
