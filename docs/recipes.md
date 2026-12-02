@@ -116,5 +116,8 @@ See `claude-code.toml`, `omp.toml` and `fx.toml`.
 
 ## Image
 
-Give the recipe an `[install]` and run `python -m harness_suite images NAME`. A
-new version freezes its installer in `installers/`. Commit it.
+Give the recipe an `[install]` with a version-pinned `command`, then run
+`python -m harness_suite images NAME`. If the command uses a bootstrap script,
+set `installer` to its URL. A new version freezes that script in `installers/`.
+A recipe that installs directly from a versioned package or release can omit
+`installer`.

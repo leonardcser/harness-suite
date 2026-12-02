@@ -1,8 +1,8 @@
 """Freeze the official installers and build one versioned image per harness.
 
-A recipe's `[install]` names its official installer and the command that runs
-it, as one shell command or a list of steps. `installers/` holds each
-installer, frozen at the recipe's version, so a later build installs as this
+A recipe's `[install]` gives a pinned install command or list of steps. When
+it uses a bootstrap script, `installer` names that script. `installers/` holds
+these scripts, frozen at the recipe's version, so a later build installs as this
 one did. The build serves them on the host loopback, at `${installers}`,
 without changes. Extra `files` are frozen the same way, for an installer that
 fetches release metadata of its own.
@@ -60,6 +60,8 @@ class Installers:
         manifest = INSTALLERS / "manifest.json"
         self.manifest = json.loads(manifest.read_text()) if manifest.exists() else {}
         for r in recipes:
+            if not r.install.get("installer"):
+                continue
             if self.manifest.get(r.name, {}).get("version") != r.version:
                 self.freeze(r)
                 INSTALLERS.mkdir(exist_ok=True)

@@ -47,6 +47,17 @@ json = { agent = { build = { temperature = "${value}" } } }
         self.assertEqual(written, {"model": "suite-model", "agent": {"build": {"tools": True, "temperature": 0.3}}})
 
 
+class Installation(unittest.TestCase):
+    def test_versioned_command_can_install_without_bootstrap_script(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "agent.toml")
+            path.write_text(
+                'name = "agent"\ncommand = ["agent"]\nversion = "1.2.3"\n'
+                '[install]\ncommand = "npm install -g agent@${version}"\n'
+            )
+            self.assertEqual(recipe.load(str(path)).image, "harness-suite-agent:1.2.3")
+
+
 class About(unittest.TestCase):
     def test_every_recipe_says_where_its_releases_are(self):
         for name in recipe.available():

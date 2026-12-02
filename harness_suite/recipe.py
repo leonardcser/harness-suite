@@ -250,8 +250,12 @@ def load(name: str) -> Recipe:
         raise ValueError(f"{path}: name must be lowercase letters, digits, dashes")
     if not data.get("command") or not set(data.get("apis", {})) <= set(APIS):
         raise ValueError(f"{path}: needs a command and apis from {APIS}")
-    if "install" in data and not ({"installer", "command"} <= data["install"].keys() and data.get("version")):
-        raise ValueError(f"{path}: [install] needs an installer and a command, and the recipe a version")
+    if "install" in data:
+        install = data["install"]
+        if not install.get("command") or not data.get("version"):
+            raise ValueError(f"{path}: [install] needs a command and the recipe a version")
+        if install.get("files") and not install.get("installer"):
+            raise ValueError(f"{path}: [install].files needs an installer")
     return Recipe(path.resolve(), data)
 
 
