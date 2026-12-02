@@ -9,7 +9,6 @@ Launches run one after the other.
 """
 
 import json
-import os
 import signal
 import socket
 import subprocess
@@ -129,9 +128,6 @@ class Driver:
         )
         if self.front is not None:
             prepared = replace(prepared, environment={**prepared.environment, **self.front.environment(sandbox)})
-        if launch.open_stdin and prepared.stdin is not None:
-            # Stdin is the script's own pipe, so the prompt goes in the arguments.
-            prepared = replace(prepared, argv=[*prepared.argv, prepared.stdin], stdin=None)
         if launch.options:
             prepared = replace(prepared, argv=[*prepared.argv, *launch.options])
         if launch.broken_file:
@@ -170,24 +166,15 @@ class Headless(Driver):
         prepared, prompt_file = self.prepare(launch, index, record)
         out = (self.directory / f"launch-{index}.stdout").open("wb")
         err = (self.directory / f"launch-{index}.stderr").open("wb")
-        stdin = held = None
-        if prepared.stdin is not None:
-            stdin = prompt_file.open("rb")
-        elif launch.open_stdin:
-            reader, writer = os.pipe()
-            stdin, held = os.fdopen(reader, "rb"), os.fdopen(writer, "wb")
+        stdin = prompt_file.open("rb") if prepared.stdin is not None else None
         process = None
         try:
-            # Without a prompt or a held pipe on stdin, the agent reads an empty stdin.
             process = self.sandbox.start(prepared.argv, prepared.environment, stdin or subprocess.DEVNULL, out, err)
-            if held:
-                stdin.close()  # The agent has the read end; the suite holds only the write end.
-                stdin = None
             self.watch(process, launch, record)
         finally:
             if process is not None:
                 record.exit = process.stop()
-            for file in (out, err, stdin, held):
+            for file in (out, err, stdin):
                 if file:
                     file.close()
         with (self.directory / f"launch-{index}.stdout").open(errors="replace") as out:

@@ -82,7 +82,6 @@ smelt.mcp.register(${value_json}, { command = ${python_json}, args = { ${fixture
 args = ["--format", "json"]
 
 [unsupported]
-mcp-list-changed = "smelt does not handle notifications/tools/list_changed: its MCP client lists the tools once"
 headers = "smelt sends no extra request headers: its provider config takes only type, api_base, api_key_env and models"
 mcp-http = "smelt only starts local MCP servers (smelt.mcp.Config: type \"local\")"
 mcp-sse = "smelt only starts local MCP servers (smelt.mcp.Config: type \"local\")"

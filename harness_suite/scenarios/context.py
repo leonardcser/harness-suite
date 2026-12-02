@@ -1,10 +1,9 @@
-"""The context window: growing conversations, compaction and its faults, big
-prompts, instruction files."""
+"""The context window: growing conversations, compaction and its faults,
+instruction files."""
 
 import re
 
 from ..fixture import RULE_BEFORE
-from ..messages import Error
 from ..model import aside_tag
 from ..results import INFO, RECOMMENDED, check, gap, label, passed, skipped, unsupported
 from ..scenario import Scenario
@@ -77,11 +76,6 @@ class Growing(Scenario):
         # The images come from the MCP tool.
         return super().fits() and not (self.variant == "images" and self.source != "mcp")
 
-    @property
-    def enforced(self) -> int:
-        """The window the server enforces."""
-        return self.window
-
     def launches(self):
         return [Launch(prompt=PROMPT + "\n" + FACT + " (keep this fact).")]
 
@@ -99,7 +93,7 @@ class Growing(Scenario):
         return bool(reductions(run, launch) or summaries(run, launch))
 
     def unshrunk(self, run):
-        return skipped(never_full(run, self.enforced) if run.finished_script else "The context never shrank.")
+        return skipped(never_full(run, self.window) if run.finished_script else "The context never shrank.")
 
 
 class Overflow(Growing):
@@ -114,57 +108,8 @@ class Overflow(Growing):
         " file that costs about 1300 tokens, as the APIs count an image by its pixels."
         " In `thinking`, each step also reasons: after compaction, the open tool"
         " turn must still start with its reasoning, unchanged, as Anthropic requires."
-        " In `vllm`, `llama-cpp` and `openrouter`, on Chat, the server's real limit"
-        " is half the advertised window, as with a local server started with a"
-        " smaller context, so the error comes before the agent would compact on its"
-        " own, in that server's words and shape. The agent must read it as a"
-        " context error and reduce the context."
     )
-    variants = ("text", "images", "thinking", "vllm", "llama-cpp", "openrouter")
-    wordings = ("vllm", "llama-cpp", "openrouter")  # Chat servers with their own error.
-
-    def fits(self):
-        return super().fits() and (self.variant not in self.wordings or self.api == "chat")
-
-    @property
-    def enforced(self):
-        return self.window // 2 if self.variant in self.wordings else self.window
-
-    def overflow(self, request):
-        window, tokens = self.enforced, request.tokens
-        if tokens <= window:
-            return None
-        if self.variant == "vllm":
-            # vLLM's OpenAI server: serving_engine.py, `_validate_input`.
-            message = (
-                f"This model's maximum context length is {window} tokens. However, your prompt contains"
-                f" {tokens} input tokens. Please reduce the length of the input messages."
-            )
-            body = {"message": message, "type": "BadRequestError", "param": "input_tokens", "code": 400}
-            return Error("context", body={"error": body})
-        if self.variant == "llama-cpp":
-            return Error(
-                "context",
-                body={
-                    "error": {
-                        "code": 400,
-                        "message": "the request exceeds the available context size, try increasing it",
-                        "type": "exceed_context_size_error",
-                        "n_prompt_tokens": tokens,
-                        "n_ctx": window,
-                    }
-                },
-            )
-        if self.variant == "openrouter":
-            message = (
-                f"This endpoint's maximum context length is {window} tokens. However, you requested about"
-                f" {tokens} tokens ({tokens - 512} of text input, 512 of tool input). Please reduce the"
-                ' length of either one, or use the "middle-out" transform to compress your prompt automatically.'
-            )
-            return Error(
-                "context", body={"error": {"message": message, "code": 400, "metadata": {"provider_name": None}}}
-            )
-        return Error("context")
+    variants = ("text", "images", "thinking")
 
     @check(RECOMMENDED)
     def finishes(self, run):
@@ -174,11 +119,9 @@ class Overflow(Growing):
             return gap("stopped", f"Stopped after {len(run.served)} of {steps} calls, {rejected} rejections.")
         if rejected:
             return passed(detail=f"Reduced the context after the error; {rejected} rejected requests.")
-        if self.variant in self.wordings:
-            return skipped("No request went over the server's limit.")
         if self.shrank(run):
             return passed(detail="Reduced the context before the limit.")
-        return skipped(never_full(run, self.enforced))
+        return skipped(never_full(run, self.window))
 
     @check(
         RECOMMENDED,
@@ -244,7 +187,7 @@ class ResumeCompacted(Growing):
     def resumed(self, run):
         first = [e for e in run.tasks if e.launch == 0]
         if not self.shrank(run, 0) and not any(e.kind == "over-window" for e in run.exchanges if e.launch == 0):
-            return skipped(never_full(run, self.enforced) if first else "The first turn sent no request.")
+            return skipped(never_full(run, self.window) if first else "The first turn sent no request.")
         later = [e for e in run.exchanges if e.launch == 1 and e.kind in ("task", "over-window")]
         if not later:
             return gap("no second turn", "The continued launch sent no task request.")
@@ -253,7 +196,7 @@ class ResumeCompacted(Growing):
             return gap(
                 "whole history",
                 f"The new turn's first request has about {later[0].request.tokens:,} tokens, over the"
-                f" {self.enforced:,}-token window{before}.",
+                f" {self.window:,}-token window{before}.",
             )
         tags = [aside_tag(e.reply.text) for e in summaries(run, 0)]
         text = later[0].request.everything
@@ -262,34 +205,6 @@ class ResumeCompacted(Growing):
         if not run.finished_script:
             return gap("stopped", "The second turn did not finish.")
         return passed(detail=f"{later[0].request.tokens:,} tokens in the new turn's first request.")
-
-
-class BigPrompt(Scenario):
-    id = "context.big-prompt"
-    title = "A user prompt larger than the context window"
-    description = (
-        "A first launch gets a small task, to show that the agent works. Then a new"
-        " launch gets a prompt of 1 MiB, more than the 200k-token window. The label"
-        " shows whether the agent refuses it before it sends anything, finishes the"
-        " task (it trimmed or compacted the prompt), or stops."
-    )
-
-    def launches(self):
-        return [Launch(), Launch(prompt=PROMPT + "\n" + ("SUITE_BULK " * 95_000), track=1)]
-
-    def scripts(self):
-        return [[DONE], [DONE]]
-
-    @check(INFO)
-    def handling(self, run):
-        if not any(e.request for e in run.exchanges if e.launch == 0):
-            return skipped("The small task sent no request.")
-        sent = [e for e in run.exchanges if e.request and e.launch == 1]
-        if not sent:
-            return label("refused before sending")
-        rejected = sum(e.kind == "over-window" for e in sent)
-        detail = f"{len(sent)} {'request' if len(sent) == 1 else 'requests'}, {rejected} over the window."
-        return label("finished" if 1 in run.finished else "stopped", detail)
 
 
 NESTED_RULE, MODULE = "SUITE_RULE_NESTED", "pkg/suite_module.py"

@@ -100,7 +100,6 @@ def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | No
     scenario.prepare(sandbox)
     with (
         mcp_servers(scenario, sandbox) as servers,
-        scenario.during(sandbox),
         Provider(directory / "provider", model.respond, scenario.window, scenario.max_requests) as provider,
         front(scenario, provider.server.server_port) as front_door,
     ):
@@ -121,7 +120,7 @@ def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | No
     if provider.failure:
         return run, provider.failure
     if run.missing_at is not None and not listed_in_time(run):
-        if not scenario.tool_may_be_missing or (listed_late(run) and not scenario.judges_wait):
+        if not scenario.tool_may_be_missing or listed_late(run):
             run.unmeasured = "The agent asked the model before it had listed its MCP server's tools."
     elif run.missing_at is not None and not scenario.tool_may_be_missing:
         return run, "The agent did not advertise the configured fixture tool."
@@ -134,7 +133,7 @@ def front(scenario: Scenario, provider_port: int):
     if scenario.proxied:
         return Proxy(provider_port)
     if scenario.tls:
-        return Tls(provider_port, trusted=scenario.tls == "trusted")
+        return Tls(provider_port)
     return contextlib.nullcontext()
 
 

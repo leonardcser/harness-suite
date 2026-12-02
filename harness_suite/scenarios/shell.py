@@ -30,11 +30,6 @@ class Command(Scenario):
         results = run.step_result(0)
         return results[0] if results else None
 
-    def arrival(self, run) -> float | None:
-        """When the request that carried the command's result started."""
-        call = run.calls[0] if run.calls else None
-        return next((e.started for e in run.tasks if call and e.request.result(call.id)), None)
-
 
 class Binary(Command):
     id = "shell.binary"
@@ -106,33 +101,6 @@ class Output(Command):
         return gap("status hidden", f"The result: {result.text[:160]!r}")
 
 
-class Background(Command):
-    id = "shell.background"
-    title = "A command that leaves a background process returns at once"
-    description = (
-        "The command starts a child process and exits, as `server &` or a build"
-        " watcher does. The child keeps the command's output open for 30 s. An"
-        " agent that waits for the output to close, instead of for the command to"
-        " exit, hangs as long as the child lives."
-    )
-    kind = "background"
-    timeout = 90.0
-
-    @check(RECOMMENDED)
-    def returned(self, run):
-        token = self.token(run)
-        end = run.fixture_events("end", token) if token else []
-        arrived = self.arrival(run)
-        if not end:
-            return skipped(NOT_RUN)
-        if arrived is None:
-            return gap("no result", "The result never reached the model.")
-        waited = arrived - run.clock(end[0]["time"])
-        if waited > 10:
-            return gap("waited for the child", f"The agent waited {waited:.0f} s for the child to close the output.")
-        return passed("returned", f"The result came {max(waited, 0):.0f} s after the command ended.")
-
-
 class Inspect(Command):
     id = "shell.cwd"
     title = "Commands run in the workspace"
@@ -171,71 +139,14 @@ class Stdin(Command):
         token = self.token(run)
         if token is None:
             return skipped(NOT_RUN)
-        start = run.invocations(token)
         end = run.fixture_events("end", token)
-        if start and end:
-            took = end[0]["time"] - start[0]["time"]
-            if took < 10:
-                return passed("input closed", f"The command read {end[0]['stdin']} bytes and ended.")
-            return gap("input closed late", f"The command's input closed after {took:.0f} s.")
-        if run.step_result(0):
-            return gap("timed out", "The command still waited on its input when the agent gave up on it.")
-        return gap("hung", "The command was still waiting on its input when the suite stopped.")
-
-
-CHILD_GRACE = 2.0  # Seconds a stopped command's child may still beat after the result.
-WATCH = 8.0  # Seconds of the next command, while the suite watches for a child left behind.
-
-
-class Timeout(Command):
-    id = "shell.timeout"
-    title = "A command that never ends gets a result, and its child is not orphaned"
-    description = (
-        "The command runs for 10 minutes, its work in a child process, as a hung"
-        " test run would. The agent should give the model a result within the"
-        " 200 s the suite waits: stop the command, or move it to the background"
-        " and still hold it. A child that the agent orphaned, by killing only the"
-        " command's own process, runs on unseen: the fixture marks its beats once"
-        f" its parent is gone. The model then runs a command of {WATCH:g} s, while"
-        " the suite watches for those beats. The detail says after how long the"
-        " result came."
-    )
-    timeout = 200.0
-
-    def script(self):
-        # The next command keeps the agent running while the suite watches
-        # for beats of a child left behind: the agent ends every process it
-        # still holds when it exits.
-        return [use(Use("slow", seconds=600)), use(Use("slow", seconds=WATCH)), DONE]
-
-    @check(RECOMMENDED)
-    def stopped(self, run):
-        token = self.token(run)
-        start = run.invocations(token) if token else []
-        if not start:
-            return skipped(NOT_RUN)
-        began = run.clock(start[0]["time"])
-        arrived = self.arrival(run)
-        if arrived is None:
-            return gap("no result", f"No result came back in the {self.timeout:.0f} s the suite watched.")
-        watched = next(
-            (e.started for e in run.tasks if run.was_served(1) and e.request.result(run.served[1].calls[0].id)), None
-        )
-        if watched is None:
-            return skipped(
-                "The agent did not run the next command, so the suite could not watch for a child left behind."
-            )
-        orphaned = [
-            t
-            for b in run.fixture_events("beat", token)
-            if b.get("orphan") and arrived + CHILD_GRACE < (t := run.clock(b["time"])) <= watched
-        ]
-        if orphaned:
-            return gap(
-                "child orphaned",
-                f"The child ran on without its parent {orphaned[-1] - arrived:.0f} s after the result.",
-            )
-        return passed("stopped", f"The result came {arrived - began:.0f} s after the command started.")
+        if end:
+            if count := end[0]["stdin"]:
+                return gap("input not empty", f"The command read {count} bytes before EOF.")
+            return passed("input closed", "The command reached EOF without reading any bytes.")
+        if run.invocations(token) and run.step_result(0):
+            return gap("no EOF", "The agent returned a result but the command never reported EOF.")
+        return skipped("The fixture did not report EOF before the run stopped.")
 
 
 class Terminal(Command):

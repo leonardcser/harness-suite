@@ -183,7 +183,3 @@ class Run:
             "idle": "went quiet",
         }.get(record.termination, record.termination)
         return f"Launch {index + 1} sent {sent} request{'s' * (sent != 1)}, and {how}."
-
-    def between(self, first: Exchange, second: Exchange) -> float:
-        """Seconds from the end of one request to the start of the next."""
-        return second.started - (first.finished or first.started)

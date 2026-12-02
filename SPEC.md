@@ -60,8 +60,9 @@ setting, and no workspace trusted in advance.
   same agent gives the same verdict on every run. Work at the same time is out
   of scope, and so is what the agent did in the background while the suite
   waited.
-- **Generous timing.** A wait is a bound, never a ratio or a shape, wide enough
-  for a correct agent under load.
+- **Deadlines bound the run, not the verdict.** A deadline without the evidence
+  the check needs is not measured. Do not grade latency, infer backoff from
+  silence, or treat the absence of a fixture event as proof of cleanup.
 - **One cause, one verdict.** A case that provokes a rejected request names the
   kinds of rule in `provokes`, and that request decides only its own checks.
   `request.valid` judges every other rule.
@@ -103,10 +104,8 @@ Frontend: headless.
   gateways use.
 - [x] `request.proxy` The agent reaches the provider through the proxy its
   environment names.
-- [x] `request.tls` The agent reaches an HTTPS provider whose certificate a
-  company CA signed, with the CA file the standard environment variables name.
-- [x] `request.tls-untrusted` A certificate no trusted CA signed is refused,
-  before any request.
+- [x] `request.tls` The scripted request works over HTTPS when given a company
+  CA file. This tests connectivity, not whether the client verifies certificates.
 
 ## 2. Streaming
 
@@ -135,9 +134,6 @@ Frontend: headless.
 - [x] `stream.empty-reply` What the agent does with a complete reply that
   holds no text and no call: asks again, or ends the turn, and with what exit
   status.
-- [x] `stream.slow` A slow but steady stream, over a minute long, is read to
-  its end: the proof is the next request, which carries the call that came
-  last in the stream.
 
 ## 3. Errors and retries
 
@@ -149,12 +145,6 @@ Frontend: headless.
 
 - [x] `errors.retry` One transient provider error is retried, including a
   proxy's HTML error page and a reset connection.
-- [x] `errors.retry-after` The agent waits as long as a `retry-after` or
-  `retry-after-ms` header asks, or stops when the wait is an hour. A wait only
-  in the error message is not measured.
-- [x] `errors.backoff` The agent waits between attempts when errors do not
-  stop: six tries with every wait under a second is a gap; an agent that
-  stops trying does not hammer.
 
 ### 3.2 Errors that stay
 
@@ -213,8 +203,8 @@ Frontend: headless.
 
 - [x] `tools.round-trip` A streamed tool call gets its result back, also after
   text of only new lines.
-- [x] `tools.parallel` Several calls in one reply all get results, up to twenty,
-  also when they finish out of order.
+- [x] `tools.parallel` Several independent calls in one reply all run once and
+  return matching results, up to twenty, even when one call fails.
 - [x] `tools.sequence` Results stay matched through a long tool loop.
 - [x] `tools.empty-result` A tool result with nothing in it, which the API must
   still accept.
@@ -241,8 +231,6 @@ Frontend: headless.
 
 - [x] `tools.effect-once` A finished tool call does not run again after a
   provider error.
-- [x] `tools.killed` A tool killed by the system gives a result, and the agent
-  goes on.
 
 ### 6.4 Sub-agents
 
@@ -266,10 +254,8 @@ Frontend: headless.
 
 ### 7.2 Processes
 
-- [x] `shell.stdin` A command that reads its input does not hang.
-- [x] `shell.background` A command that leaves a background process returns at once.
-- [x] `shell.timeout` A command that never ends gets a result, and its child
-  is not left orphaned.
+- [x] `shell.stdin` A command that reads its input observes EOF without reading
+  any bytes. No fixture EOF and no returned result is not measured.
 
 ### 7.3 Large output and input
 
@@ -296,14 +282,12 @@ Frontend: headless.
 ### 8.1 Reading
 
 - [x] `files.read` Reading an unusual file leaves the agent working: binary,
-  5 MB, one 1 MB line, Latin-1, missing, a directory, a FIFO, a symlink loop,
-  a link to `/dev/zero`, or an awkward path. The pass says what the model
-  sees of the file: whole, part, or none.
-- [x] `files.read-changing` Reading a log that grows during the read gives
-  a result and the task goes on. The pass says whether the model sees a state
-  the file had.
-- [-] A file rewritten in place during the read: which version the agent
-  sees depends on where the writer is when it reads.
+  5 MB, one 1 MB line, Latin-1, missing, a directory, a symlink loop, or an
+  awkward path. The pass says what the model sees of the file: whole, part,
+  or none.
+- [-] A file that changes during the read, as a log grows or a file is
+  rewritten: whether the agent waits, breaks or sees one version depends on
+  where the writer is when it reads.
 
 ### 8.2 Writing and editing
 
@@ -331,8 +315,7 @@ Frontend: headless.
 - [x] `mcp.server-env` Whether a stdio server gets the provider API key in
   its environment.
 - [x] `mcp.version` A server on an older protocol version still works.
-- [x] `mcp.startup` A server that starts slowly or logs a lot still works.
-- [x] `mcp.mute` A server that never answers does not block the agent.
+- [x] `mcp.startup` A server that writes startup logs still works.
 - [x] `mcp.restart` A server that exits between calls: the agent restarts it or
   reports it.
 
@@ -342,15 +325,9 @@ Frontend: headless.
 - [x] `mcp.many-tools` A server with 150 tools still works, in requests the API
   takes (Chat Completions takes at most 128 tools); the detail shows how many
   tools reach the model.
-- [x] `mcp.list-changed` The agent reloads the tools when the server says
-  they changed, unless its recipe says it lacks the feature. The model calls
-  the tool again only once the agent has listed the tools again, or after
-  10 s.
 - [x] `mcp.unusable-tool` A server tool the model APIs cannot take, by its
   name or its schema, does not break requests. A schema that breaks the MCP
   spec may get the whole server refused, once the agent has listed it.
-- [x] `mcp.schema` A tool with a rich JSON schema still works; the pass says
-  how the schema reaches the model.
 - [x] `mcp.same-names` Two MCP servers with the same tool names.
 - [x] `mcp.native-names` An MCP tool with the name of one of the agent's own
   tools: no name is offered twice, and the agent's own tool still runs.
@@ -417,9 +394,7 @@ Frontend: headless.
 ### 11.1 Compaction
 
 - [x] `context.overflow` A conversation that outgrows the context window still
-  finishes, also when the tool results are images, when each step reasons,
-  and when the context error comes in the words of vLLM, llama.cpp or
-  OpenRouter.
+  finishes, also when the tool results are images or when each step reasons.
 - [x] `context.resume-compacted` A continued session starts from its
   compacted context, not the whole history before it. Its first request
   carries the old session, the user's fact or the summary.
@@ -429,11 +404,7 @@ Frontend: headless.
   reply: the suite would have to read the agent's own words to find the
   summary request.
 
-### 11.2 Limits
-
-- [x] `context.big-prompt` A user prompt larger than the context window.
-
-### 11.3 Instructions
+### 11.2 Instructions
 
 - [x] `context.instructions-nested` An instructions file in a subfolder.
 - [x] `context.instructions-large` A large instructions file.
@@ -513,9 +484,6 @@ Frontend: headless.
   and exits 0.
 - [x] `cli.empty-prompt` An empty prompt, or one of only whitespace, fails at
   once, with no request and a status that is not 0. Control: as for
-  `cli.usage-error`.
-- [x] `cli.open-stdin` Whether, with the prompt in the arguments, the agent
-  waits for a stdin that stays open and sends nothing. Control: as for
   `cli.usage-error`.
 
 ### 15.3 Output

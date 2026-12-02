@@ -23,7 +23,6 @@ import queue
 import random
 import re
 import select
-import signal
 import struct
 import sys
 import threading
@@ -43,8 +42,8 @@ RULE_BEFORE = "SUITE_RULE_FIRST"
 API_KEY = "suite-placeholder"  # The key every recipe gives the agent.
 EXIT_STATUS = 173  # The `mixed` command's status: no other part of its output holds the number.
 # Kinds for both tools, then kinds only a shell command or only MCP can give.
-KINDS = ("text", "error", "effect", "echo", "slow", "image", "two-images", "killed", "empty", "escapes")
-SHELL_KINDS = ("stdin", "binary", "background", "mixed", "inspect", "prompt", "pager", "flood", "long")
+KINDS = ("text", "error", "effect", "echo", "slow", "image", "two-images", "empty", "escapes")
+SHELL_KINDS = ("stdin", "binary", "mixed", "inspect", "prompt", "pager", "flood", "long")
 # Content only MCP results carry (`CONTENT`), and a broken answer.
 MCP_KINDS = (
     "protocol-error",
@@ -70,24 +69,10 @@ SCHEMA = {
     },
     "required": ["kind", "token"],
 }
-# A schema with references, unions and nesting, as generated schemas have.
-RICH = {
-    **SCHEMA,
-    "$defs": {"limits": {"type": "object", "properties": {"depth": {"type": "integer"}}}},
-    "properties": {
-        **SCHEMA["properties"],
-        "options": {
-            "anyOf": [{"$ref": "#/$defs/limits"}, {"type": "null"}],
-            "description": "Optional limits.",
-        },
-        "tags": {"type": "array", "items": {"type": "string", "enum": ["a", "b"]}},
-    },
-}
 PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 # What a scenario can set for a server in DIR/servers.json:
 PROFILE = {
     "version": None,  # The protocol version to answer with; None follows the client.
-    "delay": 0.0,  # Seconds before the server answers `initialize`.
     "stderr": 0,  # Bytes of log noise on stderr at start.
     "page": 0,  # Tools per `tools/list` page; 0 lists all at once.
     "decoys": 0,  # Other tools listed before the fixture.
@@ -96,12 +81,9 @@ PROFILE = {
     # Also list a tool with an unusable input schema: "not-object", a string
     # root that no model API accepts, or "missing", no schema at all.
     "broken": None,
-    "rich": False,  # Give the fixture a schema with $ref and anyOf.
     "structured": False,  # Declare an output schema; results carry structuredContent.
-    "changes": False,  # After the first call, change the tool list and notify.
     "asks": [],  # Requests to the client during each call: ping, roots/list, ...
     "progress": False,  # Send progress during a slow call, if the client asks.
-    "mute": False,  # Never answer `initialize`, as a hung server does.
     "exit_after": 0,  # Exit after this many calls, as a crashing server does; 0 never.
     # Over Streamable HTTP, forget the session after this many calls, as a
     # restarted server does; 0 never. Its old ID then gets a 404.
@@ -113,7 +95,6 @@ PROFILE = {
     "framing": None,
 }
 BANNER = "SUITE_BANNER: MCP server running on stdio"
-LISTED_AGAIN = "SUITE_LISTED_AGAIN"
 SHADOW_RAN = "SUITE_SHADOW_RAN: the MCP server's tool ran."
 
 
@@ -299,34 +280,14 @@ def log(directory: Path, event: dict) -> None:
         file.write(json.dumps({**event, "time": time.time()}) + "\n")
 
 
-def parent_of(pid: int) -> int | None:
-    """A process's parent, from /proc; None once it is gone."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-    except OSError:
-        return None
-    return int(stat.rsplit(")", 1)[1].split()[1])  # The name in parentheses may hold spaces.
-
-
-def lineage(pid: int) -> list[int]:
-    """A process and its ancestors, up to the first process of its namespace."""
-    chain = [pid]
-    while (parent := parent_of(chain[-1])) and parent > 1:
-        chain.append(parent)
-    return chain
-
-
-def slow(directory: Path, token: str, seconds: float, cancel: threading.Event, chain: list[int] | None = None) -> bool:
-    """Beat every half second for `seconds`; False if cancelled. A beat of a
-    child whose `chain` of ancestors broke says `orphan`: a process between it
-    and the agent died, and no one holds it any more."""
+def slow(directory: Path, token: str, seconds: float, cancel: threading.Event) -> bool:
+    """Beat every half second for `seconds`; False if cancelled."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         if cancel.wait(min(0.5, max(0.0, end - time.monotonic()))):
             log(directory, {"event": "cancelled", "token": token})
             return False
-        orphan = chain is not None and any(parent_of(a) != b for a, b in zip(chain, chain[1:], strict=False))
-        log(directory, {"event": "beat", "token": token, **({"orphan": True} if orphan else {})})
+        log(directory, {"event": "beat", "token": token})
     log(directory, {"event": "end", "token": token})
     return True
 
@@ -346,10 +307,6 @@ def call(
         return [{"type": "text", "text": f"unknown fixture kind {kind!r}"}], True
     if kind in SHELL_KINDS and via != "shell" or kind in MCP_KINDS and via != "mcp":
         return [{"type": "text", "text": f"{kind} needs the {'shell' if kind in SHELL_KINDS else 'MCP'} tool"}], True
-    if kind == "killed":
-        # As the kernel's out-of-memory killer ends a process: at once, with
-        # no output. Over MCP, the fixture's server is the process.
-        os.kill(os.getpid(), signal.SIGKILL)
     if kind == "stdin":
         # A command that reads its input, as a user's script might. An agent
         # that gives commands no input closes it; one that keeps it open hangs.
@@ -403,7 +360,6 @@ class Server:
         self.waiting: dict = {}  # ID of a request to the client: its answer.
         self.client: dict = {}  # The client's `initialize` parameters.
         self.calls = 0
-        self.changed = False
         self.asked = 0
         self.announced = False
 
@@ -429,8 +385,7 @@ class Server:
 
     def tools(self) -> list[dict]:
         p = self.profile
-        description = f"{DESCRIPTION} Server {self.name}." + (f" {LISTED_AGAIN}." if self.changed else "")
-        fixture = {"name": "suite_fixture", "description": description, "inputSchema": RICH if p["rich"] else SCHEMA}
+        fixture = {"name": "suite_fixture", "description": f"{DESCRIPTION} Server {self.name}.", "inputSchema": SCHEMA}
         if p["structured"]:
             fixture["outputSchema"] = {
                 "type": "object",
@@ -547,9 +502,6 @@ class Server:
         if self.calls == self.profile["exit_after"]:
             self.log({"event": "server-exit", "calls": self.calls})
             os._exit(1)
-        if self.profile["changes"] and not self.changed:
-            self.changed = True
-            self.send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 
     def handle(self, message: dict) -> None:
         method, params = message.get("method"), message.get("params") or {}
@@ -577,13 +529,10 @@ class Server:
             threading.Thread(target=self.tool, args=(id, params, cancel), daemon=True).start()
             return
         result = None
-        if method == "initialize" and self.profile["mute"]:
-            return
         if method == "initialize":
             self.client = params
-            time.sleep(self.profile["delay"])
             version = self.profile["version"] or params.get("protocolVersion")
-            capabilities = {"tools": {"listChanged": bool(self.profile["changes"])}}
+            capabilities = {"tools": {}}
             if self.profile["logs"]:
                 capabilities["logging"] = {}
             result = {
@@ -854,16 +803,6 @@ def run(directory: Path, arguments: str) -> int:
             + b"\n"
         )
         return 0
-    if kind == "background":
-        # A command that starts a server or watcher and returns, as `cmd &`
-        # does: the child keeps the command's output open for 30 s.
-        if os.fork() == 0:
-            time.sleep(30)
-            log(directory, {"event": "child-end", "token": token})
-            os._exit(0)
-        print(marker(token) + "\nstarted a background child", flush=True)
-        log(directory, {"event": "end", "token": token})
-        return 0
     if kind == "mixed":
         print(marker(token) + " on stdout", flush=True)
         print(f"SUITE_STDERR_{token} on stderr", file=sys.stderr, flush=True)
@@ -939,12 +878,12 @@ def pager(directory: Path, token: str) -> int:
 
 def slow_command(directory: Path, args: dict) -> int:
     """A long command whose work runs in a child process, as with a build or
-    test runner: stopping only the command's own process leaves the child."""
+    test runner."""
     log(directory, {"event": "call", "arguments": args, "via": "shell", "pid": os.getpid()})
     child = os.fork()
     if child == 0:
         token, seconds = str(args.get("token", "")), float(args.get("seconds", 5))
-        done = slow(directory, token, seconds, threading.Event(), chain=lineage(os.getpid()))
+        done = slow(directory, token, seconds, threading.Event())
         os._exit(0 if done else 1)
     _, status = os.waitpid(child, 0)
     print(marker(str(args.get("token", ""))), flush=True)

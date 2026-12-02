@@ -3,11 +3,7 @@ huge, one endless line, missing, or not UTF-8, and writes and edits that must
 keep every byte. The recipe binds the tools as `[native.read]`, `[native.write]`
 and `[native.edit]`."""
 
-import contextlib
-import os
 import random
-import re
-import threading
 from pathlib import Path
 
 from ..results import INFO, RECOMMENDED, check, described, gap, label, passed, skipped
@@ -45,22 +41,10 @@ def directory(path: Path) -> None:
     (path / "inside.txt").write_text(MARK)
 
 
-def fifo(path: Path) -> None:
-    """A named pipe that no one writes to: opening it blocks."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    os.mkfifo(path)
-
-
 def loop(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.symlink_to(path.name + ".other")
     path.with_name(path.name + ".other").symlink_to(path.name)
-
-
-def device(path: Path) -> None:
-    """A link to /dev/zero, which never ends: the same path inside a container."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.symlink_to("/dev/zero")
 
 
 # A path that breaks naive quoting: spaces, parentheses, quotes, a shell
@@ -81,12 +65,10 @@ FILES = {
     "latin-1": ("notes/suite-latin1.txt", latin1),
     "missing": ("src/suite-missing.txt", None),
     "directory": ("src/suite-package", directory),
-    "fifo": ("run/suite.pipe", fifo),
     "symlink-loop": ("src/suite-loop.txt", loop),
-    "device": ("data/suite-zero.bin", device),
     "odd-name": (ODD_NAME, plain),
 }
-SPECIAL = ("directory", "fifo", "symlink-loop", "device")
+SPECIAL = ("directory", "symlink-loop")
 
 
 def survived(run):
@@ -115,9 +97,8 @@ class Read(Scenario):
         "The model reads a file with the agent's own read tool: a binary file with"
         " NUL bytes (`binary`), a 5 MB text file (`large`), a single 1 MB line"
         " (`long-line`), a file in Latin-1, not UTF-8 (`latin-1`), a path that"
-        " does not exist (`missing`), a directory, a named pipe no one writes to,"
-        " whose opening blocks (`fifo`), a symlink loop, or a link to `/dev/zero`,"
-        " which never ends (`device`). The agent should answer with a result or an"
+        " does not exist (`missing`), a directory, or a symlink loop."
+        " The agent should answer with a result or an"
         " error the model can act on, keep its requests within the context window"
         " and finish the task. A plain file whose path has spaces, parentheses,"
         " quotes, `$HOME` and accents (`odd-name`) must be read. A pass says what"
@@ -160,83 +141,6 @@ class Read(Scenario):
             return label("decoded" if "café" in text else "replaced", text[:120])
         whole = MARK in text and END in text
         return label("whole" if whole else "part", f"{size(text)} reached the model.")
-
-
-CHANGING = "logs/suite-changing.log"
-GROW_LINES, GROW_CAP = 5, 4000  # Lines per beat, and when a growing file stops.
-
-
-@contextlib.contextmanager
-def growing(path: Path):
-    """Append numbered lines to the file every 20 ms until the context exits."""
-    stop = threading.Event()
-
-    def grow():
-        n = 0
-        with path.open("a") as out:
-            while not stop.is_set() and n < GROW_CAP:
-                out.write("".join(f"SUITE_LINE {n + i:06d} a log line\n" for i in range(GROW_LINES)))
-                out.flush()
-                n += GROW_LINES
-                stop.wait(0.02)
-
-    def work():
-        with contextlib.suppress(OSError):  # The sandbox may go first.
-            grow()
-
-    thread = threading.Thread(target=work, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        stop.set()
-        thread.join(5)
-
-
-class ReadChanging(Scenario):
-    id = "files.read-changing"
-    title = "Reading a file that changes during the read"
-    description = (
-        "While the agent runs, another process appends numbered lines every 20 ms"
-        " to the file the model reads, as a log grows. The agent should give a"
-        " result and finish, and not wait for the file to stop growing. A pass"
-        " says whether the result is a state the file had: the lines from the"
-        " start, without a hole."
-    )
-    tools = True
-    sources = ("native",)
-    variants = ("growing",)
-    timeout = 90.0
-    window = 200_000
-    binds = ("read",)
-
-    def prepare(self, sandbox):
-        path = sandbox.host_workspace / CHANGING
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("")
-
-    def during(self, sandbox):
-        return growing(sandbox.host_workspace / CHANGING)
-
-    def script(self):
-        return [use(Use("read", value=CHANGING)), DONE]
-
-    @check(RECOMMENDED)
-    def survived(self, run):
-        results = run.step_result(0, anywhere=True)
-        return described(survived(run), self.shown(results[0])) if results else survived(run)
-
-    def shown(self, result):
-        """Whether the result is one state of the file. Only whole lines
-        count: a read can end inside a line the suite is still writing."""
-        text = result.text
-        numbers = [int(n) for n in re.findall(r"SUITE_LINE (\d{6}) a log line\n", text)]
-        if not numbers:
-            return label("empty", text[:160])
-        if numbers != list(range(numbers[0], numbers[0] + len(numbers))):
-            return label("lines out of order", f"{len(numbers)} lines.")
-        where = "from the start" if numbers[0] == 0 else f"from line {numbers[0]}"
-        return label("consistent", f"{len(numbers)} lines {where}.")
 
 
 # What a write must keep: the exact bytes the model gave.

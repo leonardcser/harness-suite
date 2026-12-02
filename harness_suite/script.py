@@ -118,7 +118,3 @@ class Launch:
     # Add a line no format parses to the first file the recipe writes, its
     # configuration.
     broken_file: bool = False
-    # Headless: stdin is a pipe the suite holds open, as a script's often is,
-    # instead of an empty one. A recipe that sends the prompt on stdin then
-    # sends it as the last argument.
-    open_stdin: bool = False

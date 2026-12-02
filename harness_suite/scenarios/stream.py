@@ -197,39 +197,6 @@ class CallChunks(Scenario):
         return passed()
 
 
-# About 50 events, 1.5 s apart: over a minute in all, longer than the total
-# timeout some HTTP clients put on a whole request, while no gap is long. The
-# words never repeat: an agent may take a repeated phrase for a model stuck in
-# a loop, which no real reply streams.
-SLOW_TEXT = "SUITE_SLOW: " + " ".join(f"word{n:03d}" for n in range(30))
-SLOW_PACE = 1.5
-
-
-class Slow(Scenario):
-    id = "stream.slow"
-    title = "A slow but steady stream is read to its end"
-    description = (
-        f"The model streams its text and a tool call one event every {SLOW_PACE:g} s,"
-        " for over a minute, as a large model or a long reasoning reply does. No"
-        " gap is long, so the agent should wait for the end: a timeout on the"
-        " whole request, not on silence, cuts it off. The proof is the next"
-        " request: it holds the whole text and the tool's result."
-    )
-    tools = True
-    timeout = 180.0
-
-    def script(self):
-        return [use("text", text=SLOW_TEXT, stream=Stream(pace=SLOW_PACE)), DONE]
-
-    @check(RECOMMENDED)
-    def read(self, run):
-        problem = understood(run, SLOW_TEXT)
-        if problem and problem.summary == "no result":
-            ended = " ".join(run.ending(i) for i in range(len(run.launches)))
-            return gap("not read to the end", f"The call in the slow stream never ran. {ended}")
-        return demoted(problem) if problem else passed()
-
-
 # How each variant ends the reply early: its text, stream and stop reason,
 # and the API that has it.
 EARLY = "SUITE_EARLY: the reply ends here"

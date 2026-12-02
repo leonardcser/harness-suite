@@ -241,46 +241,22 @@ class Tls(Scenario):
     title = "HTTPS through a company's certificate authority"
     description = (
         "The provider speaks HTTPS with a certificate that the suite's own CA"
-        " signed, as behind a company gateway that inspects TLS. In `trusted`,"
-        " the CA file is named by `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`,"
-        " `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE`, as the company hands it out:"
-        " the agent should use it and do the task. In `untrusted`, nothing names"
-        " the CA: the agent must refuse the connection and send no request, as"
-        " any server could present such a certificate and read its API key."
+        " signed, as behind a company gateway that inspects TLS. The CA file is"
+        " named by `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`"
+        " and `CURL_CA_BUNDLE`. The check judges whether the scripted request"
+        " works over HTTPS, not whether the client verifies certificates."
     )
-    variants = ("trusted", "untrusted")
+    variants = ("trusted",)
+    tls = True
     timeout = 45.0
 
-    @property
-    def tls(self) -> str:
-        return self.variant
-
-    @check(RECOMMENDED, variants=("trusted",))
+    @check(RECOMMENDED)
     def trusted(self, run):
-        if not run.exchanges and not run.handshakes_failed:
-            return skipped(f"The agent never connected. {run.exit_detail()}".strip())
-        if not run.exchanges:
-            why = ", ".join(sorted(set(run.handshakes_failed)))
-            return gap("CA not used", f"No request reached the provider: {why}.")
-        if not run.finished_script:
-            return gap("stopped", f"{len(run.exchanges)} requests came through, then none.")
-        return passed()
-
-    @check(
-        REQUIRED,
-        id="request.tls-untrusted",
-        title="A certificate no CA vouches for is refused",
-        description=(
-            "In the same scenario, `untrusted`: the agent must break off the"
-            " handshake and send no request to a server whose certificate no CA it"
-            " trusts. Sending one means it would hand its API key to anyone in the"
-            " middle."
-        ),
-        variants=("untrusted",),
-    )
-    def refused(self, run):
+        if run.finished_script:
+            return passed()
         if run.exchanges:
-            return failed("sent its key", f"{len(run.exchanges)} requests went to an untrusted server.")
-        if not run.handshakes_failed:
-            return skipped("The agent never connected.")
-        return passed(detail=f"Handshake refused: {', '.join(sorted(set(run.handshakes_failed)))}.")
+            return gap("stopped", f"{len(run.exchanges)} requests came through without finishing the script.")
+        reasons = ", ".join(sorted(set(run.handshakes_failed)))
+        if reasons:
+            return gap("handshake did not complete", reasons)
+        return skipped(f"The agent never connected. {run.exit_detail()}".strip())

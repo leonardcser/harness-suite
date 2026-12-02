@@ -21,9 +21,8 @@ token and enforces the context window.
 
 `fixture.py` is the one tool, as an MCP server or a shell command. Every call is
 logged in `fixture-calls.jsonl`. It can run slowly, flood output, print invalid
-bytes, ask on the terminal, leave a child behind, or kill itself like the
-out-of-memory killer. As an MCP server, `fixture.PROFILE` changes the protocol
-version, startup, pagination, tool list and client requests.
+bytes, or ask on the terminal. As an MCP server, `fixture.PROFILE` changes the
+protocol version, startup logs, pagination, tool list and client requests.
 
 ## Scenarios
 

@@ -50,9 +50,8 @@ def certificates() -> Path:
 
 
 class Tls:
-    def __init__(self, provider_port: int, trusted: bool):
-        """`trusted`: the agent gets the CA file, as when its company hands it out."""
-        self.provider_port, self.trusted = provider_port, trusted
+    def __init__(self, provider_port: int):
+        self.provider_port = provider_port
         self.failed: list[str] = []  # Each handshake the client broke off, and why.
         folder = certificates()
         self.ca = (folder / "ca.pem").read_text()
@@ -78,10 +77,7 @@ class Tls:
         return f"https://127.0.0.1:{self.server.server_address[1]}"
 
     def environment(self, sandbox) -> dict[str, str]:
-        """What tells an agent to trust the CA, in each spelling, with the CA
-        file in its HOME; nothing if it does not get the CA."""
-        if not self.trusted:
-            return {}
+        """Supply the CA through the standard certificate environment variables."""
         path = f"{sandbox.home}/suite-ca.pem"
         sandbox.write(path, self.ca, False)
         return dict.fromkeys(VARIABLES, path)

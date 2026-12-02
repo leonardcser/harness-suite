@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from harness_suite import recipe
-from harness_suite.scenarios.request import Model
+from harness_suite.scenarios.request import Model, Tls
 from harness_suite.script import PROMPT
 
 
@@ -29,3 +29,12 @@ class RequestEvidence(unittest.TestCase):
         self.assertEqual(scenario.exact(run).result, "pass")
         run.exchanges.append(wrong)
         self.assertEqual(scenario.exact(run).result, "fail")
+
+    def test_https_requires_completion_to_pass(self):
+        scenario = Tls("trusted", "chat", "none", self.recipe)
+        run = SimpleNamespace(finished_script=False, exchanges=[], handshakes_failed=[], exit_detail=lambda: "")
+        self.assertEqual(scenario.trusted(run).result, "skip")
+        run.handshakes_failed.append("ConnectionResetError")
+        self.assertEqual(scenario.trusted(run).result, "gap")
+        run.finished_script = True
+        self.assertEqual(scenario.trusted(run).result, "pass")

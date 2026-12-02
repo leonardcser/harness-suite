@@ -101,5 +101,4 @@ trust_level = "trusted"
 args = ["--json"]
 
 [unsupported]
-mcp-list-changed = "codex refreshes its tools on tools/list_changed only behind the feature mcp_tool_list_changed, under development and off by default (codex-rs/features/src/lib.rs)"
 mcp-sse = "codex connects MCP servers over stdio or Streamable HTTP only"

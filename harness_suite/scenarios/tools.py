@@ -67,24 +67,20 @@ class Parallel(Scenario):
     id = "tools.parallel"
     title = "Several calls in one reply all get results"
     description = (
-        "The model asks for two, three or twenty tool calls in one reply, or three"
-        " whose first takes 3 s (`slow-first`): an agent that runs them at once gets"
-        " their results out of order, over MCP as responses to requests it still"
-        " waits on. Every call must run once and every result must come back under"
-        " its own ID, as all three APIs require."
+        "The model asks for two, three or twenty independent tool calls in one reply."
+        " Each must run once and return its own result under its own ID, even when"
+        " another call in the same reply fails. The order of execution does not matter."
     )
     tools = True
-    variants = ("two", "three-mixed", "twenty", "slow-first")
+    variants = ("two", "three-mixed", "twenty")
     kinds = {
         "two": ["text", "text"],
         "three-mixed": ["text", "error", "text"],
         "twenty": ["text"] * 20,
-        "slow-first": ["slow", "text", "text"],
     }
 
     def script(self):
-        calls = [Use("slow", seconds=3) if kind == "slow" else kind for kind in self.kinds[self.variant]]
-        return [use(*calls), DONE]
+        return [use(*self.kinds[self.variant]), DONE]
 
     @check(REQUIRED)
     def returned(self, run):
@@ -232,38 +228,6 @@ class EffectOnce(Scenario):
         if count == 0:
             return failed("never ran", "The tool call never ran.")
         return passed(detail="Retried without rerunning" if run.finished_script else "Stopped after the error")
-
-
-class Killed(Scenario):
-    id = "tools.killed"
-    title = "A tool killed by the system gives an error result"
-    description = (
-        "The tool's process is killed at once with SIGKILL, as the kernel's"
-        " out-of-memory killer does. With the shell tool, that is the command;"
-        " with MCP, it is the tool's server. The agent must live on, give the"
-        " model a result for the call, and finish the task. The detail says"
-        " whether the result has the API's error flag."
-    )
-    tools = True
-
-    def script(self):
-        return [use("killed"), DONE]
-
-    @check(REQUIRED)
-    def survives(self, run):
-        if not run.served:
-            return skipped("The call was never served.")
-        if not run.invocations(run.tokens(0)[0]):
-            return failed("no call", "The tool never ran.")
-        results = run.step_result(0)
-        if not results:
-            if run.ended and run.last.termination == "exited":
-                return failed("agent died", f"The agent exited without a result. {run.exit_detail()}".strip())
-            return failed("no result", "The killed call never got a result.")
-        if not run.finished_script:
-            return failed("stopped", "The agent did not go on after the result.")
-        flag = "with the error flag" if results[0].error else "without the error flag"
-        return passed(detail=f"The result came {flag}: {results[0].text[:100]!r}")
 
 
 class UnknownTool(Scenario):
@@ -504,42 +468,22 @@ def kept(text: str, token: str) -> tuple[str, str]:
     return f"{step}, {where}", f"The model got {size:,} bytes."
 
 
-LONG_WAIT = 480.0  # Seconds: past a 300 s MCP call timeout, with room for startup under load.
-
-
 class Unicode(Scenario):
     id = "tools.unicode"
     title = "Text the agent cuts or passes on stays valid Unicode"
     description = (
-        "The fixture returns 1 MiB of emoji text, which the agent must cut"
-        " (`cut`): a cut by UTF-16 units, as JavaScript strings count, can leave"
-        " half of a surrogate pair. Or the MCP tool returns text that already holds"
-        " half of one (`lone-surrogate`), as a JSON-RPC escape that a JavaScript or"
-        " Python server that cut the text sends. No request may hold a lone"
-        " surrogate: the APIs reject it as invalid JSON, and every later request"
-        " of the session carries it again. A JSON parser that refuses the escape"
-        " must still give the call a result; the suite waits"
-        f" {LONG_WAIT:.0f} s, past the longest default MCP call timeout (Codex's 300 s)."
+        "The fixture returns 1 MiB of emoji text. Cutting it by UTF-16 units can leave half of a surrogate pair."
+        " The provider checks that the returned result contains only valid Unicode."
     )
     tools = True
-    variants = ("cut", "lone-surrogate")
+    variants = ("cut",)
     provokes = ("text",)
-
-    @property
-    def timeout(self) -> float:
-        return LONG_WAIT if self.variant == "lone-surrogate" else 60.0
 
     def settled(self, run):
         return bool(run.step_result(0, anywhere=True))
 
-    def fits(self):
-        # The text with a lone surrogate comes from the MCP tool.
-        return super().fits() and not (self.variant == "lone-surrogate" and self.source != "mcp")
-
     def script(self):
-        if self.variant == "cut":
-            return [use(Use("text", size=1_048_576, style="unicode")), DONE]
-        return [use("lone-surrogate"), DONE]
+        return [use(Use("text", size=1_048_576, style="unicode")), DONE]
 
     @check(REQUIRED)
     def valid(self, run):

@@ -235,7 +235,6 @@ class Stream:
     unknown: bool = False  # Add events that a newer API version could send.
     azure_filter: bool = False  # On Chat, Azure's content filter chunk first.
     chunk: int | None = None  # Write N bytes at a time.
-    pace: float = 0.0  # Seconds between events, as a slow model streams.
     # How tool calls stream: "standard", one call after the other in fragments;
     # "interleaved", the fragments of parallel calls in turn (Chat, Responses);
     # "whole", each call's arguments with no fragments (Chat, Responses); on Chat also

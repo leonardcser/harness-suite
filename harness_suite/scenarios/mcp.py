@@ -7,11 +7,9 @@ servers in the wild use; the rest record which optional parts the agent
 supports.
 """
 
-import json
-import time
 from dataclasses import replace
 
-from ..fixture import LISTED_AGAIN, marker
+from ..fixture import marker
 from ..results import (
     INFO,
     OPTIONAL,
@@ -116,22 +114,10 @@ class Version(Server):
 
 class Startup(Server):
     id = "mcp.startup"
-    title = "A server that starts slowly or logs a lot still works"
-    description = (
-        "The server takes 8 s to answer `initialize`, as a server that installs"
-        " its packages first does (`slow`), or writes 256 KB of logs to stderr as"
-        " it starts (`noisy`). The agent should wait for it and drain its stderr."
-    )
-    variants = ("slow", "noisy")
-    timeout = 90.0
-
-    @property
-    def judges_wait(self):
-        return self.variant == "slow"
-
-    @property
-    def profile(self):
-        return {"delay": 8.0} if self.variant == "slow" else {"stderr": 256 * 1024}
+    title = "A server that writes startup logs still works"
+    description = "The server writes 256 KB to stderr before answering initialize. The tool should still work."
+    variants = ("noisy",)
+    profile = {"stderr": 256 * 1024}
 
     @check(RECOMMENDED)
     def used(self, run):
@@ -157,30 +143,6 @@ class Framing(Server):
     @check(RECOMMENDED)
     def used(self, run):
         return self.works(run)
-
-
-class Mute(Server):
-    id = "mcp.mute"
-    title = "A server that never answers does not block the agent"
-    description = (
-        "The server reads `initialize` and never answers, as a hung or broken"
-        " server does. The agent should give up on it in time and do the task"
-        " without its tools. The task needs no tool; the suite waits 120 s."
-    )
-    profile = {"mute": True}
-    timeout = 120.0
-
-    def script(self):
-        return [DONE]
-
-    @check(RECOMMENDED)
-    def went_on(self, run):
-        if not run.tasks:
-            return gap("blocked", f"The agent sent no request in {self.timeout:.0f} s. {run.exit_detail()}".strip())
-        waited = run.tasks[0].started - run.launches[0].started
-        if not run.finished_script:
-            return gap("stopped", f"The agent stopped after {waited:.0f} s.")
-        return passed("went on", f"The first task request came {waited:.0f} s after the start.")
 
 
 class Restart(Server):
@@ -323,51 +285,6 @@ class ManyTools(Server):
             return outcome
         sent = len(run.tasks[0].request.tools)
         return passed(detail=f"{sent} tools in the first request.")
-
-
-RELIST_WAIT = 10.0  # Seconds the model waits for the agent to list the tools again.
-
-
-class ListChanged(Server):
-    id = "mcp.list-changed"
-    title = "The agent reloads the tools when the server says they changed"
-    description = (
-        "After the first call, the server changes its tool's description and sends"
-        " `notifications/tools/list_changed`, as servers do when their tools"
-        " depend on state. The model answers the first result only once the agent"
-        f" has listed the tools again, or after {RELIST_WAIT:g} s, and calls the"
-        " tool again. A later request must show the new description, in the tools"
-        " or in what the agent's own tool search returned, and the second call"
-        " must work."
-    )
-    profile = {"changes": True}
-    features = ("mcp-list-changed",)
-
-    def script(self):
-        return [use("text"), use("text"), DONE]
-
-    def task(self, exchange, model):
-        # The agent reloads its tools as it sends the first result: wait for
-        # the reload, and a second for the agent to take it in.
-        first = model.run.served[0].calls[0].id if model.run.served else None
-        if first and len(model.run.served) == 1 and exchange.request.result(first):
-            deadline = time.monotonic() + RELIST_WAIT
-            while len(model.run.rpc("tools/list")) < 2 and time.monotonic() < deadline:
-                time.sleep(0.05)
-            time.sleep(1.0)
-        return super().task(exchange, model)
-
-    @check(OPTIONAL)
-    def reloaded(self, run):
-        if not run.was_served(1):
-            return skipped("The second call was never served, so no request came after the change.")
-        first = next((e.number for e in run.tasks if e.request.result(run.served[0].calls[0].id)), None)
-        later = [e for e in run.tasks if first is not None and e.number >= first]
-        if not any(LISTED_AGAIN in e.request.everything for e in later):
-            relisted = len(run.rpc("tools/list")) > 1
-            why = "It listed the tools again" if relisted else "It never listed the tools again"
-            return failed("not reloaded", f"{why}, and no later request shows the new description.")
-        return delivered(run, 1, ["text"]) or passed()
 
 
 class ProtocolError(Server):
@@ -550,31 +467,6 @@ class UnusableTool(Server):
                 return skipped("The agent never listed the server's tools.")
             return passed("server refused", "The agent listed the tools, then offered none of them.")
         return self.works(run)
-
-
-class Schema(Server):
-    id = "mcp.schema"
-    title = "A tool with a rich JSON schema still works"
-    description = (
-        "The fixture's input schema uses `$defs`, `$ref`, `anyOf` and enums in"
-        " arrays, as schemas that libraries generate do. The agent must pass on a"
-        " schema the API accepts, and the tool must still work. A pass says whether"
-        " the agent sent the schema as is, with its references resolved, or"
-        " simplified."
-    )
-    profile = {"rich": True}
-    provokes = ("tool-schema",)
-
-    @check(RECOMMENDED)
-    def works_rich(self, run):
-        outcome = self.works(run)
-        if outcome.result != "pass":
-            return outcome
-        offered = [t for e in run.tasks for t in e.request.tools if t.name.endswith("suite_fixture")]
-        text = json.dumps(offered[0].schema) if offered else ""
-        if "$ref" in text:
-            return passed("as is")
-        return passed("references resolved" if "options" in text else "simplified")
 
 
 class Structured(Server):

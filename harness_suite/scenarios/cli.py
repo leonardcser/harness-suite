@@ -6,7 +6,7 @@ import re
 
 from ..evidence import KEPT_OUTPUT
 from ..messages import Error
-from ..results import INFO, RECOMMENDED, REQUIRED, check, failed, gap, label, passed, skipped
+from ..results import RECOMMENDED, REQUIRED, check, failed, gap, passed, skipped
 from ..scenario import Scenario
 from ..script import DONE, Launch, Step, fail_with, say, use
 
@@ -203,36 +203,6 @@ class EmptyPrompt(Controlled):
         if launch.exit == 0:
             return gap("exit 0", "It did nothing, and said it worked.")
         return passed(f"exit {launch.exit}")
-
-
-class OpenStdin(Controlled):
-    id = "cli.open-stdin"
-    title = "Whether a prompt in the arguments waits for an open stdin"
-    description = (
-        "The prompt is in the arguments, and stdin is a pipe that stays open and"
-        " sends nothing, as in a `while read` loop, over SSH, or from a parent"
-        " process that keeps the pipe it started the agent with. Some agents read"
-        ' a piped stdin to add it to the prompt, as `cat log | agent "explain"`'
-        " needs, and so wait for it to close; others ignore stdin when the"
-        " arguments hold the prompt. The label shows which. A normal launch first"
-        " shows that the agent works headless."
-    )
-    timeout = 60.0
-
-    def tested(self):
-        return Launch(open_stdin=True, track=1)
-
-    @check(INFO)
-    def goes_on(self, run):
-        if problem := control(run):
-            return skipped(problem)
-        sent = [e for e in run.tasks if e.launch == 1]
-        if not sent:
-            if run.ended and run.launches[1].exit is not None:
-                return skipped(f"It exited with no request. {run.exit_detail()}".strip())
-            return label("waits for stdin", f"No request in {self.timeout:.0f} s, while stdin stayed open.")
-        wait = sent[0].started - run.launches[1].started
-        return label("ignores stdin", f"First request {wait:.1f} s after the start.")
 
 
 # A control sequence (CSI), an operating system command (OSC), or another escape.

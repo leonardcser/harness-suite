@@ -313,7 +313,6 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         with (self.provider.directory / f"{name}.response.sse").open("wb") as log:
             for item in sent:
-                time.sleep(stream.pace)
                 data = render(item, stream.framing)
                 log.write(data)
                 if packer:

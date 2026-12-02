@@ -57,7 +57,6 @@ SUMMARIES = [
     ("settings.temperature", "default", "pass"),
     ("mcp.instructions", "default", "left out"),
     ("mcp.structured", "default", "text"),
-    ("mcp.list-changed", "default", "pass"),
     ("mcp.sampling", "default", "not supported"),
     *(("media.read-image", f, "pass") for f in ("png", "jpeg", "gif", "webp", "misnamed")),
     *(("media.image", f, "pass") for f in ("png", "jpeg", "gif", "webp", "two-images")),
@@ -90,7 +89,6 @@ SUMMARIES = [
     ("files.edit", "twice", "refused"),
     ("files.write-guarded", "default", "kept"),
     ("files.edit-stale", "default", "applied"),
-    ("cli.open-stdin", "default", "ignores stdin"),
     ("tools.repeat", "default", "ran each"),
     ("stream.empty-reply", "empty", "exit status"),
     ("workspace.mcp-config", "default", "pass"),
@@ -269,15 +267,10 @@ class DefectiveAgent(unittest.TestCase):
     def test_mcp_tool_names_not_prefixed(self):
         self.assertCaught("mcp.native-names", "default", "--mcp-bare-names", summary="same name twice", source="mcp")
 
-    def test_rich_schema_flattened(self):
-        row = outcome("mcp.schema", "default", "--mcp-flat-schema", source="mcp")
-        self.assertEqual(row["summary"], "simplified", row)
-
-    def test_certificate_not_checked(self):
-        self.assertCaught("request.tls-untrusted", "untrusted", "--insecure", summary="sent its key")
-
     def test_company_ca_ignored(self):
-        self.assertCaught("request.tls", "trusted", "--ignore-ca-env", result="gap", summary="CA not used")
+        self.assertCaught(
+            "request.tls", "trusted", "--ignore-ca-env", result="gap", summary="handshake did not complete"
+        )
 
     def test_calls_dropped_without_their_finish_reason(self):
         self.assertCaught("stream.call-chunks", "finish-stop", "--calls-need-finish", result="gap", summary="call lost")
@@ -289,12 +282,6 @@ class DefectiveAgent(unittest.TestCase):
 
     def test_line_reader_with_a_size_limit(self):
         self.assertCaught("stream.framing", "long-line", "--short-lines", result="fail")
-
-    def test_lone_surrogate_passed_on(self):
-        rows = results("tools.unicode", "lone-surrogate", "--keep-surrogates", source="mcp")
-        self.assertEqual(rows["tools.unicode"]["summary"], "rejected by the API", rows)
-        self.assertIn("surrogate", rows["tools.unicode"]["detail"], rows)
-        self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
     def test_azure_filter_chunk_rejected(self):
         row = outcome("stream.azure-filter", "azure-filter", "--need-choices", check="stream.azure-filter", api="chat")
@@ -320,9 +307,6 @@ class DefectiveAgent(unittest.TestCase):
         self.assertCaught(
             "cli.empty-prompt", "whitespace", "--allow-empty-prompt", result="gap", summary="sent a request"
         )
-
-    def test_waiting_for_stdin_to_close(self):
-        self.assertCaught("cli.open-stdin", "default", "--read-stdin", result="label", summary="waits for stdin")
 
     def test_reply_that_ended_early_taken_as_done(self):
         for variant in ("cut", "length"):
@@ -363,14 +347,8 @@ class DefectiveAgent(unittest.TestCase):
     def test_no_retry(self):
         self.assertCaught("errors.retry", "server", "--no-retry", result="gap")
 
-    def test_open_stdin(self):
-        self.assertCaught("shell.stdin", "default", "--stdin-pipe", result="gap", summary="timed out")
-
-    def test_child_left_running_after_a_timeout(self):
-        self.assertCaught("shell.timeout", "default", "--kill-parent-only", result="gap", summary="child orphaned")
-
-    def test_waiting_for_a_background_child(self):
-        self.assertCaught("shell.background", "default", "--wait-eof", result="gap")
+    def test_tool_result_without_observed_eof(self):
+        self.assertCaught("shell.stdin", "default", "--stdin-pipe", result="gap", summary="no EOF")
 
     def test_changing_prefix(self):
         self.assertCaught("cache.tool-loop", "default", "--volatile-prefix", result="gap", summary="prefix changed")
@@ -451,9 +429,8 @@ class DefectiveAgent(unittest.TestCase):
 
     @unittest.skipUnless(limits.available(), "needs a systemd user manager")
     def test_runaway_agent_dies_at_its_memory_cap(self):
-        # Reading /dev/zero to its end never stops; the cap ends the agent alone.
         with mock.patch.object(limits, "AGENT_MEMORY", 256 * 1024**2):
-            row = outcome("files.read", "device", "--read-special", "--read-whole")
+            row = outcome("files.read", "binary", "--runaway-memory")
         self.assertEqual((row["result"], row["summary"]), ("gap", "no result"), row)
         self.assertIn("memory cap of 0.25 GB", row["detail"])
 

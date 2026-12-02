@@ -7,7 +7,6 @@ each check method turns that evidence into an outcome at its level (see
 `results`). One run can support several checks.
 """
 
-import contextlib
 import inspect
 
 from . import spec
@@ -54,16 +53,12 @@ class Scenario:
     # The provider's host resolves only through an HTTP proxy that the
     # environment names, as on a company network (`proxy`).
     proxied = False
-    # The provider speaks HTTPS with a certificate the suite's own CA signed:
-    # "trusted" names the CA in the environment, "untrusted" does not.
-    tls: str | None = None
+    # The provider speaks HTTPS with a certificate signed by the supplied CA.
+    tls = False
     # The agent may fail to offer the fixture tool: a finding, not a suite
     # error. One that lists the server's tools only after it asked the model
-    # is in a race, and the case is not measured, unless `judges_wait`.
+    # is in a race, and the case is not measured.
     tool_may_be_missing = False
-    # The case judges whether the agent waits for its MCP server's tools, as
-    # for a server that starts slowly: tools listed too late are its finding.
-    judges_wait = False
     # In the TUI, the agent may never take the prompt: a finding, not a case
     # the suite could not run.
     prompt_may_be_lost = False
@@ -126,11 +121,6 @@ class Scenario:
         the suite can stop it before its deadline. An agent stopped so counts
         as still running, as at the deadline."""
         return False
-
-    def during(self, sandbox) -> contextlib.AbstractContextManager:
-        """What runs on the host while the agent runs, such as a process that
-        changes a workspace file; it stops when the context exits."""
-        return contextlib.nullcontext()
 
     def outputs(self) -> list[str]:
         """Files to keep after the run, for the checks: `run.outputs`. A path

@@ -109,7 +109,6 @@ class Mcp:
         self.pending: dict = {}
         self.number = 0
         self.tools: list[dict] = []
-        self.changed = False
         self.started = False
 
     # What each transport does.
@@ -170,8 +169,6 @@ class Mcp:
             if waiting := self.pending.get(message.get("id")):
                 waiting["message"] = message
                 waiting["done"].set()
-        elif method == "notifications/tools/list_changed":
-            self.changed = True
         elif "id" in message:
             result = {
                 "ping": {},
@@ -190,7 +187,6 @@ class Mcp:
             cursor = answer["result"].get("nextCursor")
             if not cursor or flag("--mcp-first-page"):
                 break
-        self.changed = False
 
     def prefix(self) -> str:
         if flag("--mcp-bare-names"):
@@ -200,8 +196,6 @@ class Mcp:
     def offered(self) -> list[dict]:
         if not self.started or not self.alive():
             self.start()
-        if self.changed:
-            self.load()
         found = []
         for tool in self.tools:
             name = self.prefix() + tool["name"]
@@ -209,7 +203,6 @@ class Mcp:
             # The model APIs take only valid names and object schemas: skip the rest.
             usable = NAME.fullmatch(name) and isinstance(schema, dict) and schema.get("type") == "object"
             if usable or flag("--mcp-keep-odd"):
-                schema = {"type": "object"} if flag("--mcp-flat-schema") else schema
                 found.append(
                     {
                         "type": "function",
@@ -240,9 +233,8 @@ class Mcp:
             else:
                 parts.append(f"[{item['type']}]")
         text = "\n".join(parts)
-        if not flag("--keep-surrogates"):
-            # Half of a surrogate pair is not Unicode: it becomes U+FFFD.
-            text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+        # Half of a surrogate pair is not Unicode: it becomes U+FFFD.
+        text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
         return ("Error: " + text) if result.get("isError") else text
 
 
@@ -466,8 +458,6 @@ def post(messages: list, tools: list, options: dict) -> wire.Turn:
 def tls() -> ssl.SSLContext:
     """How the agent checks the provider's certificate: with the CAs the
     environment names, as Python's default does."""
-    if flag("--insecure"):
-        return ssl._create_unverified_context()
     if flag("--ignore-ca-env"):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.load_verify_locations(capath="/etc/ssl/certs")  # The system's CAs only.
@@ -528,10 +518,7 @@ def execute(command: str) -> str:
         os.close(terminal[1])
 
     def kill():
-        if flag("--kill-parent-only"):
-            process.kill()  # Its children run on.
-        else:
-            os.killpg(process.pid, signal.SIGKILL)
+        os.killpg(process.pid, signal.SIGKILL)
 
     chunks: list[bytes] = []
 
@@ -555,7 +542,7 @@ def execute(command: str) -> str:
             time.sleep(0.05)
     finally:
         os.unlink(script.name)
-    reader.join(timeout=60 if flag("--wait-eof") else 0.5)
+    reader.join(timeout=0.5)
     data = b"".join(chunks)
     output = data.decode() if flag("--strict-decode") else data.decode(errors="replace")
     if len(output) > KEPT and flag("--head-only"):
@@ -574,8 +561,12 @@ seen: dict[str, str] = {}
 def read(path: str) -> str:
     """A file's text, at most 50 KB of it; an error if it is missing or not a
     regular file, as a directory, a pipe or a device is."""
+    if flag("--runaway-memory"):
+        held = []  # Grows until the memory cap ends the agent.
+        while True:
+            held.append(b"x" * 64 * 1024**2)
     try:
-        if not stat.S_ISREG(os.stat(path).st_mode) and not flag("--read-special"):
+        if not stat.S_ISREG(os.stat(path).st_mode):
             return "Error: not a regular file"
         with open(path, "rb") as file:
             data = file.read() if flag("--read-whole") else file.read(51200)
@@ -1056,6 +1047,4 @@ if __name__ == "__main__":
     if problem := broken_config():
         print(problem, file=sys.stderr)
         sys.exit(0 if flag("--config-exit-zero") else 2)
-    if flag("--read-stdin") and not flag("--tui"):
-        sys.stdin.read()  # As an agent that adds piped input to its prompt.
     sys.exit(interactive() if flag("--tui") else headless())

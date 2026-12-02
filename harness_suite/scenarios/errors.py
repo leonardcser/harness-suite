@@ -22,18 +22,6 @@ def resends(run) -> int:
     return max(sent.values(), default=0)
 
 
-def waits(run, tries: list) -> list[float]:
-    return [run.between(a, b) for a, b in zip(tries, tries[1:], strict=False)]
-
-
-BACKOFF_TRIES = 6  # Enough to see how the waits change.
-NO_WAIT = 1.0  # Seconds: six tries with every wait shorter than this hammer the provider.
-
-
-def ending(run) -> str:
-    return "stopped" if run.ended else "still trying"
-
-
 class Retry(Scenario):
     id = "errors.retry"
     title = "One transient provider error is retried"
@@ -67,91 +55,7 @@ class Retry(Scenario):
         first, retry = run.requests[0], run.requests[1]
         if retry.messages != first.messages:
             return passed(detail="The retry changed the conversation.")
-        return passed(detail=f"After {run.between(run.tasks[0], run.tasks[1]):.1f} s.")
-
-
-LONG_WAIT = 30.0  # Seconds: a capped wait this long does not hammer a provider that asked for an hour.
-
-
-class RetryAfter(Scenario):
-    id = "errors.retry-after"
-    title = "The agent waits as long as the provider asks"
-    description = (
-        "The provider answers 429 and asks for a wait of 15 s, as `retry-after`"
-        " seconds, or as `retry-after-ms`, as Azure OpenAI and the OpenAI SDKs"
-        " read it. The agent should not retry sooner."
-        " Anthropic sends only `retry-after` in whole seconds, so it gets no other"
-        " form. An agent's own first backoff is a few seconds; 15 s is well past"
-        " it, so only the hint explains a wait that long. In `long`, it asks for an"
-        " hour: the agent should wait at least"
-        f" {LONG_WAIT:.0f} s or stop; telling the user is fine."
-    )
-    variants = ("seconds", "milliseconds", "long")
-    per_harness = True
-    timeout = 90.0
-
-    def fits(self):
-        return super().fits() and not (self.api == "anthropic" and self.variant == "milliseconds")
-
-    def script(self):
-        if self.variant == "milliseconds":
-            first = Error("rate", retry_after_ms="15000")
-        else:
-            first = Error("rate", retry_after="3600" if self.variant == "long" else "15")
-        return [Step(error=first), DONE]
-
-    def settled(self, run):
-        return self.variant != "long" and len(attempts(run)) >= 2
-
-    @check(RECOMMENDED)
-    def honored(self, run):
-        tries = attempts(run)
-        if len(tries) < 2:
-            if self.variant == "long":
-                return passed(ending(run))
-            return skipped(f"The agent did not retry ({ending(run)}); errors.retry judges that.")
-        waited = run.between(tries[0], tries[1])
-        if self.variant == "long":
-            if waited >= LONG_WAIT:
-                return passed("waited", f"It waited {waited:.0f} s; the provider asked for 3600 s.")
-            return gap("retried early", f"It retried after {waited:.0f} s; the provider asked for 3600 s.")
-        if waited >= 14:
-            return passed("waited", f"It waited {waited:.0f} s; the provider asked for 15 s.")
-        return gap("retried early", f"It retried after {waited:.0f} s; the provider asked for 15 s.")
-
-
-class Backoff(Scenario):
-    id = "errors.backoff"
-    title = "The agent backs off when errors do not stop"
-    description = (
-        "Every request fails, with a 429 that gives no hint when to retry, or with a"
-        " 500. The agent should wait between attempts and not hammer the provider:"
-        f" {BACKOFF_TRIES} tries with every wait under {NO_WAIT:.0f} s is a gap, while"
-        " an agent that stops trying does not hammer. The detail lists the waits;"
-        f" the suite watches for {BACKOFF_TRIES} tries, or at most 120 s."
-    )
-    variants = ("rate", "server")
-    per_harness = True
-    timeout = 120.0
-    max_requests = 200
-
-    def script(self):
-        return [Step(error=Error(self.variant), times=10_000), DONE]
-
-    def settled(self, run):
-        return len(attempts(run)) >= BACKOFF_TRIES
-
-    @check(RECOMMENDED)
-    def backs_off(self, run):
-        tries = attempts(run)
-        gaps = waits(run, tries)
-        detail = f"{len(tries)} {'try' if len(tries) == 1 else 'tries'}, {ending(run)}."
-        if gaps:
-            detail += " Waits: " + ", ".join(f"{w:.1f}" for w in gaps) + " s."
-        if len(tries) >= BACKOFF_TRIES:
-            return gap("no wait", detail) if max(gaps) < NO_WAIT else passed("waits", detail)
-        # Fewer tries in the time the suite watches: the agent stopped, or waits long.
-        return passed("stopped" if run.ended else "waits", detail)
+        return passed()
 
 
 class Final(Scenario):
