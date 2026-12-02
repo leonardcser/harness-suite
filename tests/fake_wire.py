@@ -249,7 +249,10 @@ def chat_event(turn: Turn, event: dict) -> None:
         turn.text += delta.get("content") or ""
         turn.reasoning += delta.get("reasoning_content") or ""
         for part in delta.get("tool_calls") or []:
-            call = turn.call(part["index"])
+            if "--fragments-to-last" in sys.argv and not part.get("id") and turn.calls:
+                call = list(turn.calls.values())[-1]  # As a parser that ignores the index.
+            else:
+                call = turn.call(part["index"])
             # The ID and name come in the call's first chunk; some servers repeat them.
             call["id"] = call["id"] or part.get("id") or ""
             call["name"] = call["name"] or (part.get("function") or {}).get("name") or ""

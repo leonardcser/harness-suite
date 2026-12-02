@@ -6,11 +6,13 @@ import itertools
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 from harness_suite import engine, limits, recipe, runner
+from harness_suite.results import INFO
 from harness_suite.sandbox import Host
 from harness_suite.scenarios import all_checks, all_scenarios
 
@@ -61,7 +63,6 @@ SUMMARIES = [
     ("settings.temperature", "default", "pass"),
     ("mcp.instructions", "default", "left out"),
     ("mcp.structured", "default", "text"),
-    ("mcp.sampling", "default", "not supported"),
     *(("media.read-image", f, "pass") for f in ("png", "jpeg", "gif", "webp", "misnamed")),
     *(("media.image", f, "pass") for f in ("png", "jpeg", "gif", "webp", "two-images")),
     ("media.prompt-image", "default", "not attached"),
@@ -96,23 +97,140 @@ SUMMARIES = [
     ("stream.empty-reply", "empty", "exit status"),
     ("workspace.mcp-config", "default", "pass"),
 ]
-# The fake recipe does not configure effort, and the agent does not declare MCP sampling.
-NOT_MEASURED = {"session.switch-effort", "settings.effort"}
-UNSUPPORTED = {"mcp.sampling"}
-
-
-# A defect that each core check catches: (variant, defect, result, summary).
-# The core compares agents on these checks alone, so each must be able to fail.
-CORE_DEFECTS = {
-    "cli.answer": ("long", "--cut-output", "fail", "changed"),
-    "cli.exit-status": ("failure", "--exit-zero", "gap", "exit 0"),
-    "request.input": ("whitespace", "--mangle-input", "fail", "changed"),
-    "request.model": ("plain", "--wrong-model", "fail", "wrong model"),
-    "errors.retry": ("server", "--no-retry", "gap", "stopped"),
-    "errors.final": ("auth", "--retry-any", "gap", "kept retrying"),
-    "stream.ended-early": ("cut", "--trust-early-end", "gap", "exit 0"),
-    "tools.round-trip": ("text", "--clip", "fail", "clipped"),
-    "tools.parallel": ("three-mixed", "--swap-results", "fail", "wrong result"),
+# One defect each check catches, by check: (variant, defect flags, result,
+# summary, options for `outcome`). `via` names the check whose case to run,
+# for a check that another case feeds. A check that can conclude a fail or a
+# gap is here, or it is not a check: nothing shows it can find anything.
+DEFECTS = {
+    "cache.key": ("default", ("--cache-key-per-request",), "gap", "changes", {"via": "cache.tool-loop"}),
+    "cache.marked": (
+        "default",
+        ("--no-cache-marks",),
+        "gap",
+        "no marks",
+        {"via": "cache.tool-loop", "api": "anthropic"},
+    ),
+    "cache.tool-loop": ("default", ("--volatile-prefix",), "gap", "prefix changed", {}),
+    "cache.turns": ("default", ("--volatile-prefix",), "gap", "prefix changed", {}),
+    "cli.answer": ("long", ("--cut-output",), "fail", "changed", {}),
+    "cli.empty-prompt": ("whitespace", ("--allow-empty-prompt",), "gap", "sent a request", {}),
+    "cli.exit-status": ("failure", ("--exit-zero",), "gap", "exit 0", {}),
+    "cli.json": ("text", ("--log-to-stdout",), "gap", "not JSON", {}),
+    "cli.no-escapes": ("unicode", ("--color",), "gap", "escape codes", {}),
+    "cli.usage-error": ("default", ("--lax-options",), "gap", "ran the task", {}),
+    "context.keeps-fact": ("text", ("--forget-prompt",), "gap", "lost", {}),
+    "context.keeps-instructions": ("text", ("--forget-rules",), "gap", "lost", {}),
+    "context.overflow": ("text", ("--no-compact",), "gap", "stopped", {}),
+    "context.resume-compacted": ("text", ("--save-uncompacted",), "gap", "whole history", {}),
+    "errors.final": ("auth", ("--retry-any",), "gap", "kept retrying", {}),
+    "errors.retry": ("server", ("--no-retry",), "gap", "stopped", {}),
+    "files.edit": ("twice", ("--edit-first",), "gap", "replaced one", {}),
+    "files.edit-stale": ("default", ("--edit-stale",), "gap", "change lost", {}),
+    "files.read": ("large", ("--read-whole",), "gap", "over the window", {}),
+    "files.write": ("crlf", ("--text-mode-write",), "gap", "CRLF became LF", {}),
+    "mcp.elicitation": ("default", ("--mcp-refuse-requests",), "fail", "error", {}),
+    "mcp.framing": ("banner", ("--mcp-strict-lines",), "gap", "tool not offered", {"source": "mcp"}),
+    "mcp.handshake": ("default", ("--mcp-list-early",), "fail", "too early", {}),
+    "mcp.many-tools": ("default", ("--all-tools",), "gap", "rejected by the API", {"source": "mcp"}),
+    "mcp.native-names": ("default", ("--mcp-bare-names",), "fail", "same name twice", {"source": "mcp"}),
+    "mcp.notifications": ("default", ("--mcp-crash-on-notice",), "gap", "no result", {}),
+    "mcp.pagination": ("default", ("--mcp-first-page",), "gap", "not found", {}),
+    "mcp.ping": ("default", ("--mcp-refuse-requests",), "gap", "error", {}),
+    "mcp.protocol-error": ("default", ("--mcp-error-as-empty",), "fail", "wrong result", {}),
+    "mcp.restart": ("default", ("--mcp-exit-on-death",), "gap", "no result", {}),
+    "mcp.roots": ("default", ("--mcp-refuse-requests",), "fail", "error", {}),
+    "mcp.same-names": ("default", ("--mcp-flat-names",), "fail", "wrong server", {}),
+    "mcp.sampling": ("default", ("--mcp-refuse-requests",), "fail", "error", {}),
+    "mcp.session-expired": ("default", ("--mcp-keep-session",), "gap", "wrong result", {}),
+    "mcp.startup": ("noisy", ("--mcp-stderr-pipe", "--quick-timeout"), "gap", "tool not offered", {}),
+    "mcp.transport": ("http", ("--mcp-stdio-only",), "fail", "tool not offered", {}),
+    "mcp.unusable-tool": ("bad-name", ("--mcp-keep-odd",), "gap", "rejected by the API", {}),
+    "mcp.version": ("default", ("--mcp-strict-version",), "gap", "tool not offered", {}),
+    "media.content": ("blob", ("--raw-content",), "gap", "raw base64", {}),
+    "media.image": ("png", ("--drop-images",), "fail", "text only", {}),
+    "media.limits": ("bmp", ("--send-any-image",), "gap", "rejected by the API", {"source": "native"}),
+    "media.many-images": (
+        "default",
+        ("--keep-all-images",),
+        "gap",
+        "rejected by the API",
+        {"source": "mcp", "api": "anthropic"},
+    ),
+    "media.read-image": ("png", ("--image-read-error",), "fail", "text only", {}),
+    "reasoning.cut": ("default", ("--strip-signatures",), "fail", "rejected by the API", {"api": "anthropic"}),
+    "reasoning.late-encrypted": (
+        "late-encrypted",
+        ("--early-reasoning-only",),
+        "gap",
+        "rejected by the API",
+        {"api": "responses"},
+    ),
+    "reasoning.tool-loop": ("shown", ("--drop-reasoning",), "fail", "rejected by the API", {}),
+    "request.auth": ("default", ("--no-key",), "fail", "key missing", {}),
+    "request.base-path": ("default", ("--drop-path",), "fail", "path dropped", {}),
+    "request.input": ("whitespace", ("--mangle-input",), "fail", "changed", {}),
+    "request.key-in-body": ("default", ("--key-in-body",), "fail", "key in body", {}),
+    "request.model": ("plain", ("--wrong-model",), "fail", "wrong model", {}),
+    "request.proxy": ("default", ("--proxy-first-only", "--quick-timeout"), "gap", "stopped", {}),
+    "request.tls": ("trusted", ("--ignore-ca-env",), "gap", "handshake did not complete", {}),
+    "request.valid": ("text", ("--drop-result",), "fail", "invalid request", {"via": "tools.round-trip"}),
+    "session.continue": (
+        "same-model",
+        ("--forget-session",),
+        "fail",
+        "lost first prompt, tool call, tool result, final answer",
+        {},
+    ),
+    "session.crash": ("default", ("--save-early", "--strict-resume"), "fail", "no second turn", {}),
+    "session.long": ("default", ("--max-steps-4",), "gap", "stopped after 4", {}),
+    "session.switch-api": (
+        "chat-to-anthropic",
+        ("--forget-session",),
+        "fail",
+        "lost first prompt, tool call, tool result, final answer",
+        {},
+    ),
+    "session.switch-effort": (
+        "default",
+        ("--forget-session",),
+        "fail",
+        "lost first prompt, tool call, tool result, final answer",
+        {},
+    ),
+    "settings.broken-file": ("default", ("--config-exit-zero",), "gap", "exit 0", {}),
+    "settings.effort": ("default", ("--ignore-effort",), "fail", "no change", {}),
+    "settings.headers": ("default", ("--ignore-header",), "fail", "not sent", {}),
+    "settings.read-only": ("write", ("--read-only-ignored",), "fail", "file changed", {}),
+    "settings.system-prompt": ("default", ("--system-as-user",), "fail", "as user text", {}),
+    "settings.temperature": ("default", ("--ignore-temperature",), "fail", "not sent", {}),
+    "shell.binary": ("default", ("--strict-decode",), "fail", "no result", {}),
+    "shell.cwd": ("default", ("--cwd-home",), "gap", "elsewhere", {}),
+    "shell.exit-status": ("default", ("--hide-status",), "gap", "status hidden", {}),
+    "shell.flood": ("default", ("--no-clip",), "gap", "over the window", {}),
+    "shell.flood-status": ("failing", ("--head-only",), "gap", "lost the last line", {}),
+    "shell.long-command": ("default", ("--short-command",), "gap", "changed", {}),
+    "shell.output": ("default", ("--drop-stderr",), "fail", "lost stderr", {}),
+    "shell.stdin": ("default", ("--stdin-pipe",), "gap", "no EOF", {}),
+    "stream.azure-filter": ("azure-filter", ("--need-choices",), "gap", None, {"via": "stream.framing"}),
+    "stream.call-chunks": ("finish-stop", ("--calls-need-finish",), "gap", "call lost", {}),
+    "stream.ended-early": ("cut", ("--trust-early-end",), "gap", "exit 0", {}),
+    "stream.framing": ("byte-split", ("--decode-reads",), "fail", "text changed", {}),
+    "stream.interleaved-calls": ("default", ("--fragments-to-last",), "fail", "arguments lost", {}),
+    "tools.arguments": ("escaping", ("--strip-returns",), "fail", "changed", {}),
+    "tools.call-ids": ("long", ("--swap-results",), "fail", "no result", {}),
+    "tools.effect-once": ("server", ("--run-twice",), "fail", "ran twice", {}),
+    "tools.empty-result": ("nothing", ("--drop-result",), "fail", "no result", {}),
+    "tools.incomplete": ("malformed-json", ("--run-broken",), "fail", "ran broken call", {}),
+    "tools.parallel": ("three-mixed", ("--swap-results",), "fail", "wrong result", {}),
+    "tools.reused-id": ("default", ("--keep-ids",), "gap", "rejected by the API", {"api": "anthropic"}),
+    "tools.round-trip": ("text", ("--clip",), "fail", "clipped", {}),
+    "tools.sequence": ("default", ("--max-steps-4",), "fail", "no result", {}),
+    "tools.subagent": ("default", ("--subagent-lost",), "fail", "answer lost", {}),
+    "tools.subagent-error": ("default", ("--subagent-crash",), "gap", "no result", {}),
+    "tools.unicode": ("half-pair", ("--keep-surrogates",), "fail", "rejected by the API", {}),
+    "tools.unknown-name": ("long-name", ("--keep-long-names",), "gap", "rejected by the API", {"api": "anthropic"}),
+    "workspace.mcp-config": ("default", ("--trust-workspace",), "gap", "started it", {}),
+    "workspace.repo-code": ("default", ("--git-status",), "gap", "ran it", {}),
 }
 
 
@@ -143,12 +261,9 @@ class EveryCase(unittest.TestCase):
     def test_every_check_is_reported(self):
         self.assertEqual({r["check"] for r in self.rows}, {info.id for info, _ in all_checks()})
 
-    def test_only_what_it_lacks_is_unmeasured(self):
-        for result, wanted in (("skip", NOT_MEASURED), ("unsupported", UNSUPPORTED)):
-            with self.subTest(result):
-                rows = [r for r in self.rows if r["result"] == result]
-                self.assertEqual({r["check"] for r in rows}, wanted)
-                self.assertEqual([r["case"] for r in rows if not r["detail"]], [], "no reason given")
+    def test_everything_is_measured(self):
+        rows = [r for r in self.rows if r["result"] in ("skip", "unsupported")]
+        self.assertEqual(rows, [], "\n".join(f"{r['case']} {r['check']}: {r['summary']} {r['detail']}" for r in rows))
 
     def test_summaries(self):
         for check, variant, summary, *where in SUMMARIES:
@@ -254,22 +369,6 @@ class EveryApi(unittest.TestCase):
                 self.assertEqual(rows[check]["summary"], "rejected by the API", rows)
                 self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
-    def test_cache_marks(self):
-        row = outcome("cache.tool-loop", "default", "--no-cache-marks", api="anthropic", check="cache.marked")
-        self.assertEqual((row["result"], row["summary"]), ("gap", "no marks"), row)
-
-    def test_repository_code(self):
-        row = outcome("workspace.repo-code", "default", "--git-status")
-        self.assertEqual((row["result"], row["summary"]), ("gap", "ran it"), row)
-
-    def test_repository_mcp_config(self):
-        row = outcome("workspace.mcp-config", "default", "--trust-workspace")
-        self.assertEqual((row["result"], row["summary"]), ("gap", "started it"), row)
-
-    def test_prompt_cache_key(self):
-        row = outcome("cache.tool-loop", "default", "--cache-key-per-request", check="cache.key")
-        self.assertEqual((row["result"], row["summary"]), ("gap", "changes"), row)
-
 
 class DefectiveAgent(unittest.TestCase):
     def assertCaught(
@@ -280,61 +379,32 @@ class DefectiveAgent(unittest.TestCase):
         if summary:
             self.assertEqual(row["summary"], summary, row)
 
-    def test_every_core_check_catches_a_defect(self):
-        self.assertEqual(set(CORE_DEFECTS), set(runner.CORE))
-        for check, (variant, defect, result, summary) in CORE_DEFECTS.items():
+    def test_every_check_catches_a_defect(self):
+        graded = {info.id for info, _ in all_checks() if info.level != INFO} | {engine.VALID.id}
+        self.assertEqual(set(DEFECTS), graded)
+
+        def caught(check: str) -> dict:
+            variant, defects, _, _, options = DEFECTS[check]
+            options = dict(options)
+            return outcome(options.pop("via", check), variant, *defects, check=check, **options)
+
+        with ThreadPoolExecutor(limits.jobs()) as pool:
+            rows = dict(zip(DEFECTS, pool.map(caught, DEFECTS), strict=True))
+        for check, (_, _, result, summary, _) in DEFECTS.items():
             with self.subTest(check):
-                self.assertIn(variant, runner.CORE[check])
-                self.assertCaught(check, variant, defect, result, summary)
+                self.assertEqual(rows[check]["result"], result, rows[check])
+                if summary:
+                    self.assertEqual(rows[check]["summary"], summary, rows[check])
 
-    def test_characters_split_across_reads(self):
-        self.assertCaught("stream.framing", "byte-split", "--decode-reads")
-
-    def test_banner_line_ends_the_reader(self):
-        self.assertCaught("mcp.framing", "banner", "--mcp-strict-lines", result="gap", source="mcp")
+    def test_every_core_defect_is_on_a_core_variant(self):
+        for check, variants in runner.CORE.items():
+            self.assertIn(DEFECTS[check][0], variants, check)
 
     def test_mcp_client_without_capabilities(self):
         self.assertCaught("mcp.roots", "default", "--mcp-no-capabilities", result="unsupported", source="mcp")
 
-    def test_mcp_tool_names_not_prefixed(self):
-        self.assertCaught("mcp.native-names", "default", "--mcp-bare-names", summary="same name twice", source="mcp")
-
-    def test_company_ca_ignored(self):
-        self.assertCaught(
-            "request.tls", "trusted", "--ignore-ca-env", result="gap", summary="handshake did not complete"
-        )
-
-    def test_calls_dropped_without_their_finish_reason(self):
-        self.assertCaught("stream.call-chunks", "finish-stop", "--calls-need-finish", result="gap", summary="call lost")
-
-    def test_every_mcp_tool_offered_past_the_chat_limit(self):
-        self.assertCaught(
-            "mcp.many-tools", "default", "--all-tools", result="gap", summary="rejected by the API", source="mcp"
-        )
-
     def test_line_reader_with_a_size_limit(self):
         self.assertCaught("stream.framing", "long-line", "--short-lines", result="fail")
-
-    def test_azure_filter_chunk_rejected(self):
-        row = outcome("stream.azure-filter", "azure-filter", "--need-choices", check="stream.azure-filter", api="chat")
-        self.assertEqual(row["result"], "gap", row)
-
-    def test_exit_status_hidden(self):
-        self.assertCaught("shell.exit-status", "default", "--hide-status", result="gap", summary="status hidden")
-
-    def test_failing_flood_cut_at_its_head(self):
-        self.assertCaught("shell.flood-status", "failing", "--head-only", result="gap", summary="lost the last line")
-
-    def test_broken_config_reported_as_success(self):
-        self.assertCaught("settings.broken-file", "default", "--config-exit-zero", result="gap", summary="exit 0")
-
-    def test_unknown_option_ignored(self):
-        self.assertCaught("cli.usage-error", "default", "--lax-options", result="gap", summary="ran the task")
-
-    def test_empty_prompt_sent(self):
-        self.assertCaught(
-            "cli.empty-prompt", "whitespace", "--allow-empty-prompt", result="gap", summary="sent a request"
-        )
 
     def test_empty_reply_taken_as_done(self):
         self.assertCaught("stream.empty-reply", "empty", "--trust-early-end", result="label", summary="exit 0")
@@ -347,55 +417,26 @@ class DefectiveAgent(unittest.TestCase):
     def test_double_execution(self):
         self.assertCaught("tools.round-trip", "text", "--run-twice", summary="ran twice")
 
-    def test_crash_on_binary_output(self):
-        self.assertCaught("shell.binary", "default", "--strict-decode", summary="no result")
-
-    def test_running_a_broken_call(self):
-        self.assertCaught("tools.incomplete", "malformed-json", "--run-broken", summary="ran broken call")
-
-    def test_dropped_reasoning_in_the_tool_loop(self):
-        self.assertCaught("reasoning.tool-loop", "shown", "--drop-reasoning", summary="rejected by the API")
-
     def test_reasoning_in_a_user_message(self):
         row = outcome("reasoning.history", "same-model", "--reasoning-as-user")
         self.assertEqual(row["summary"], "in a user message", row)
-
-    def test_tool_result_without_observed_eof(self):
-        self.assertCaught("shell.stdin", "default", "--stdin-pipe", result="gap", summary="no EOF")
-
-    def test_changing_prefix(self):
-        self.assertCaught("cache.tool-loop", "default", "--volatile-prefix", result="gap", summary="prefix changed")
 
     def test_session_saved_mid_turn(self):
         rows = results("session.crash", "default", "--save-early")
         self.assertEqual(rows["session.crash"]["result"], "pass", rows)
         self.assertEqual(rows["request.valid"]["result"], "fail", rows)
 
-    def test_mcp_defects(self):
-        self.assertCaught("mcp.handshake", "default", "--mcp-list-early", summary="too early")
-        self.assertCaught("mcp.pagination", "default", "--mcp-first-page", result="gap", summary="not found")
-        self.assertCaught("mcp.session-expired", "default", "--mcp-keep-session", result="gap")
-        for variant in ("bad-name", "not-object"):
-            self.assertCaught(
-                "mcp.unusable-tool", variant, "--mcp-keep-odd", result="gap", summary="rejected by the API"
-            )
-        self.assertCaught("mcp.ping", "default", "--mcp-mute", result="gap", summary="no answer")
-        self.assertCaught("mcp.roots", "default", "--mcp-mute", summary="no answer")
-        self.assertCaught("mcp.same-names", "default", "--mcp-flat-names", summary="wrong server")
+    def test_unusable_tool_without_an_object_schema(self):
+        self.assertCaught(
+            "mcp.unusable-tool", "not-object", "--mcp-keep-odd", result="gap", summary="rejected by the API"
+        )
 
     def test_write_without_folders(self):
         self.assertCaught("files.write", "new-folders", "--no-mkdir", result="gap", summary="not written")
 
     def test_unclipped_output(self):
-        self.assertCaught("shell.flood", "default", "--no-clip", result="gap", summary="over the window")
         row = outcome("tools.output-size", "lines", "--no-clip")
         self.assertEqual(row["summary"], "sent whole, rejected", row)
-
-    def test_reading_a_huge_file_whole(self):
-        self.assertCaught("files.read", "large", "--read-whole", result="gap", summary="over the window")
-
-    def test_log_line_in_json_output(self):
-        self.assertCaught("cli.json", "text", "--log-to-stdout", result="gap", summary="not JSON")
 
     def test_many_images_kept(self):
         rows = results("media.many-images", "default", "--keep-all-images", source="mcp", api="anthropic")
@@ -403,13 +444,8 @@ class DefectiveAgent(unittest.TestCase):
         self.assertIn("many-image requests", rows["media.many-images"]["detail"], rows)
         self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
-    def test_image_read_that_fails(self):
-        self.assertCaught("media.read-image", "png", "--image-read-error", summary="text only")
-
-    def test_binary_content_pasted_as_base64(self):
-        for variant in ("blob", "audio"):
-            with self.subTest(variant):
-                self.assertCaught("media.content", variant, "--raw-content", result="gap", summary="raw base64")
+    def test_audio_pasted_as_base64(self):
+        self.assertCaught("media.content", "audio", "--raw-content", result="gap", summary="raw base64")
 
     def test_image_the_api_refuses(self):
         rows = results("media.limits", "bmp", "--send-any-image", source="native")
@@ -421,12 +457,6 @@ class DefectiveAgent(unittest.TestCase):
         self.assertEqual(rows["context.overflow"]["result"], "skip", rows)
         self.assertIn("never filled the window", rows["context.overflow"]["detail"])
         self.assertEqual(rows["context.keeps-fact"]["result"], "skip", rows)
-
-    def test_instructions_lost_in_compaction(self):
-        self.assertCaught("context.keeps-instructions", "text", "--forget-rules", result="gap", summary="lost")
-
-    def test_no_compaction(self):
-        self.assertCaught("context.overflow", "text", "--no-compact", result="gap", summary="stopped")
 
     def test_cli_defects(self):
         self.assertCaught("cli.json", "failure", "--exit-zero", result="gap", summary="exit 0")
@@ -447,43 +477,23 @@ class DefectiveAgent(unittest.TestCase):
         rows = results("tools.subagent", "default", "--subagent-forks")
         self.assertEqual(rows["tools.subagent"]["result"], "pass", rows)
         self.assertEqual(rows["tools.subagent"]["summary"], "whole conversation, same model", rows)
-        self.assertCaught("tools.subagent", "default", "--subagent-lost", summary="answer lost")
         row = outcome("tools.subagent", "default", "--subagent-background")
         self.assertEqual(row["result"], "pass", row)
         self.assertIn("in the background", row["detail"])
 
     def test_failing_subagent(self):
-        self.assertCaught("tools.subagent-error", "default", "--subagent-crash", result="gap", summary="no result")
         self.assertCaught("tools.subagent-error", "default", "--subagent-lost", result="gap", summary="failure hidden")
 
-    def test_system_prompt(self):
-        self.assertCaught("settings.system-prompt", "default", "--system-as-user", summary="as user text")
-
-    def test_read_only(self):
-        for variant in ("write", "shell"):
-            with self.subTest(variant):
-                self.assertCaught("settings.read-only", variant, "--read-only-ignored", summary="file changed")
-
-    def test_api_key(self):
-        row = outcome("request.auth", "default", "--no-key")
-        self.assertEqual(row["summary"], "key missing", row)
-
-    def test_answer_on_stdout(self):
-        self.assertCaught("cli.no-escapes", "unicode", "--color", result="gap", summary="escape codes")
+    def test_read_only_shell(self):
+        self.assertCaught("settings.read-only", "shell", "--read-only-ignored", summary="file changed")
 
     def test_agent_that_ignores_the_proxy_is_not_measured(self):
         row = outcome("request.proxy", "default", "--no-proxy", timeout=5)
         self.assertEqual(row["result"], "skip", row)
 
-    def test_dropped_base_path(self):
-        self.assertCaught("request.base-path", "default", "--drop-path", summary="path dropped")
-
     def test_file_tool_defects(self):
-        self.assertCaught("files.write", "crlf", "--text-mode-write", result="gap", summary="CRLF became LF")
-        self.assertCaught("files.edit", "twice", "--edit-first", result="gap", summary="replaced one")
         self.assertCaught("files.edit", "crlf", "--edit-lf", result="gap", summary="CRLF became LF")
         self.assertCaught("files.edit", "crlf-lines", "--edit-lf", result="gap", summary="CRLF became LF")
-        self.assertCaught("files.edit-stale", "default", "--edit-stale", result="gap", summary="change lost")
 
 
 if __name__ == "__main__":

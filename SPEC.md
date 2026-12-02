@@ -66,6 +66,8 @@ setting, and no workspace trusted in advance.
 - **One baseline.** Every tool case builds on `tools.round-trip` `text`. Where
   it does not pass, the agent's other tool cases on that API and tool source are
   not measured.
+- **Proof that it can fail.** Every check that can find a fail or a gap has a
+  test where a defective agent makes it do so. A check without one is removed.
 - **Stable, or out.** A check whose verdict differs between runs is fixed or
   removed. `dev/compare.py` finds them.
 - **Levels.** Required and recommended for harm the suite can see: a lost

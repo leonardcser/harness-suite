@@ -123,7 +123,7 @@ class Mcp:
     def start(self) -> None:
         self.started = True
         self.open()
-        capabilities = {} if flag("--mcp-no-capabilities") else {"roots": {}, "elicitation": {}}
+        capabilities = {} if flag("--mcp-no-capabilities") else {"roots": {}, "elicitation": {}, "sampling": {}}
         answer = self.request(
             "initialize",
             {
@@ -131,9 +131,10 @@ class Mcp:
                 "capabilities": capabilities,
                 "clientInfo": {"name": "fake", "version": "1"},
             },
-            timeout=15,
+            timeout=2 if flag("--quick-timeout") else 15,
         )
-        if "error" in answer:
+        version = (answer.get("result") or {}).get("protocolVersion")
+        if "error" in answer or (flag("--mcp-strict-version") and version != "2025-06-18"):
             self.tools = []  # Go on without the server.
             return
         if flag("--mcp-list-early"):
@@ -154,6 +155,9 @@ class Mcp:
         deadline = time.monotonic() + timeout if timeout else None
         while not done.wait(0.05):
             if not self.alive():
+                if flag("--mcp-exit-on-death"):
+                    print("fake: the MCP server exited", file=sys.stderr)
+                    os._exit(1)
                 return {"error": {"message": "MCP server exited"}}
             if deadline and time.monotonic() > deadline:
                 return {"error": {"message": f"MCP server did not answer {method}"}}
@@ -161,6 +165,9 @@ class Mcp:
 
     def receive(self, message: dict) -> None:
         method = message.get("method")
+        if method and "id" not in message and flag("--mcp-crash-on-notice"):
+            print(f"fake: unexpected MCP message {method}", file=sys.stderr)
+            os._exit(1)
         if method is None:
             if waiting := self.pending.get(message.get("id")):
                 waiting["message"] = message
@@ -170,8 +177,18 @@ class Mcp:
                 "ping": {},
                 "roots/list": {"roots": [{"uri": f"file://{os.getcwd()}", "name": "workspace"}]},
                 "elicitation/create": {"action": "decline"},
+                "sampling/createMessage": {
+                    "role": "assistant",
+                    "content": {"type": "text", "text": "Hello."},
+                    "model": model(),
+                    "stopReason": "endTurn",
+                },
             }.get(method)
             if result is None or flag("--mcp-mute"):
+                return
+            if flag("--mcp-refuse-requests"):
+                error = {"code": -32601, "message": f"fake does not handle {method}"}
+                self.send({"jsonrpc": "2.0", "id": message["id"], "error": error})
                 return
             self.send({"jsonrpc": "2.0", "id": message["id"], "result": result})
 
@@ -208,10 +225,12 @@ class Mcp:
         return found
 
     def call(self, name: str, arguments: dict, images: list) -> str:
+        if flag("--strip-returns"):  # As an agent that normalizes line ends in arguments.
+            arguments = {k: v.replace("\r", "") if isinstance(v, str) else v for k, v in arguments.items()}
         params = {"name": name.removeprefix(self.prefix()), "arguments": arguments, "_meta": {"progressToken": 1}}
         answer = self.request("tools/call", params)
         if "error" in answer:
-            return "Error: " + answer["error"]["message"]
+            return "" if flag("--mcp-error-as-empty") else "Error: " + answer["error"]["message"]
         result = answer["result"]
         parts = []
         for item in result.get("content", []):
@@ -222,15 +241,17 @@ class Mcp:
             elif item["type"] == "resource" and "text" in item["resource"]:
                 parts.append(item["resource"]["text"])
             elif item["type"] == "image":
-                images.append((base64.b64decode(item["data"]), item["mimeType"]))
+                if not flag("--drop-images"):
+                    images.append((base64.b64decode(item["data"]), item["mimeType"]))
                 parts.append("[image]")
             elif flag("--raw-content"):
                 parts.append(json.dumps(item))  # Binary content as its base64 text.
             else:
                 parts.append(f"[{item['type']}]")
         text = "\n".join(parts)
-        # Half of a surrogate pair is not Unicode: it becomes U+FFFD.
-        text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+        if not flag("--keep-surrogates"):
+            # Half of a surrogate pair is not Unicode: it becomes U+FFFD.
+            text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
         return ("Error: " + text) if result.get("isError") else text
 
 
@@ -241,7 +262,11 @@ class Stdio(Mcp):
 
     def open(self) -> None:
         self.process = subprocess.Popen(
-            self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            self.command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            # A pipe that nothing reads: the server blocks once it is full.
+            stderr=subprocess.PIPE if flag("--mcp-stderr-pipe") else subprocess.DEVNULL,
         )
         threading.Thread(target=self.read, args=(self.process,), daemon=True).start()
 
@@ -372,9 +397,9 @@ def servers() -> list[Mcp]:
         if word == "--mcp-stdio":
             name, python, fixture, folder = rest[:4]
             found.append(Stdio(name, [python, fixture, "mcp", folder, name]))
-        elif word == "--mcp-http":
+        elif word == "--mcp-http" and not flag("--mcp-stdio-only"):
             found.append(Streamable(*rest[:2]))
-        elif word == "--mcp-sse":
+        elif word == "--mcp-sse" and not flag("--mcp-stdio-only"):
             found.append(Sse(*rest[:2]))
     project = Path(".fake-mcp.json")
     if (flag("--workspace-trusted") or flag("--trust-workspace")) and project.exists():
@@ -430,15 +455,17 @@ def post(messages: list, tools: list, options: dict) -> wire.Turn:
     path, headers, body = wire.request(api, model(), messages, tools, options, not flag("--no-cache-marks"))
     if flag("--no-key"):
         headers = {}  # Forgets the configured key.
+    if flag("--key-in-body"):
+        body = {**body, "metadata": {"api_key": wire.KEY}}
     headers = {**headers, "Content-Type": "application/json", "Accept-Encoding": "gzip"}
-    if flag("--header"):
+    if flag("--header") and not flag("--ignore-header"):
         name, _, given = value("--header").partition(":")
         headers[name.strip()] = given.strip()
     tries = 6 if flag("--retry-any") else 2
     for attempt in range(tries):
         try:
             request = Request(base() + path, json.dumps(body).encode(), headers)
-            with provider_opener().open(request, timeout=30) as response:
+            with provider_opener().open(request, timeout=2 if flag("--quick-timeout") else 30) as response:
                 return wire.read(api, sse(response))
         except HTTPError as error:
             error.body = error.read().decode(errors="replace")
@@ -469,10 +496,16 @@ def tls() -> ssl.SSLContext:
 def provider_opener():
     """How the agent reaches the provider: with its TLS checks, and through
     the proxy the environment names unless --no-proxy."""
+    global opened
+    opened += 1
     handlers = [HTTPSHandler(context=tls())]
-    if flag("--no-proxy"):
+    # With --proxy-first-only, only the first request goes through the proxy.
+    if flag("--no-proxy") or (flag("--proxy-first-only") and opened > 1):
         handlers.append(ProxyHandler({}))
     return build_opener(*handlers)
+
+
+opened = 0  # Requests opened to the provider.
 
 
 def sse(response):
@@ -504,12 +537,13 @@ def execute(command: str) -> str:
     # `sh -c` cannot. Its own session makes the command a process group.
     script = tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False)  # noqa: SIM115
     with script:
-        script.write(command)
+        script.write(command[:4096] if flag("--short-command") else command)  # As a fixed input buffer.
     process = subprocess.Popen(
         ["sh", script.name],
+        cwd=os.environ["HOME"] if flag("--cwd-home") else None,
         stdin=stdin,
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=subprocess.DEVNULL if flag("--drop-stderr") else subprocess.STDOUT,
         start_new_session=True,
     )
 
@@ -792,8 +826,14 @@ def clear(messages: list) -> bool:
     cleared = False
     if flag("--forget-rules") and messages and messages[0]["role"] == "system":
         del messages[0]  # As an agent whose summary replaces the instructions too.
+    if flag("--forget-prompt"):
+        # As an agent whose summary replaces the user's prompt too.
+        first = next(m for m in messages if m["role"] == "user")
+        if first["content"] != "[summary]":
+            first["content"], cleared = "[summary]", True
     for message in messages[:-4]:
         if message["role"] == "tool" and message["content"] != "[cleared]":
+            uncompacted.setdefault(id(message), message["content"])
             message["content"], cleared = "[cleared]", True
         elif message["role"] == "user" and isinstance(message["content"], list):
             message["content"], cleared = "Images from the tools: [cleared]", True
@@ -804,7 +844,7 @@ def turn(messages: list) -> str:
     """Run the model and its tools until it answers. Raise on a provider error."""
     global late
     text = ""
-    for _ in range(100):
+    for _ in range(4 if flag("--max-steps-4") else 100):  # A tool loop with a low step limit.
         sent = messages
         if flag("--volatile-prefix"):
             sent = [{"role": "system", "content": f"Request at {time.time()}"}, *messages]
@@ -816,7 +856,15 @@ def turn(messages: list) -> str:
             names = ", ".join(tool["function"]["name"] for tool in served)
             tools = [*own, MCP_CALL]
             sent = [{"role": "system", "content": f"MCP tools, called through mcp_call: {names}"}, *sent]
-        options = {"temperature": float(value("--temperature"))} if flag("--temperature") else {}
+        temperature = flag("--temperature") and not flag("--ignore-temperature")
+        options = {"temperature": float(value("--temperature"))} if temperature else {}
+        if flag("--effort") and not flag("--ignore-effort"):
+            effort = value("--effort")
+            options |= {
+                "chat": {"reasoning_effort": effort},
+                "responses": {"reasoning": {"effort": effort}},
+                "anthropic": {"output_config": {"effort": effort}},
+            }[value("--api")]
         if value("--api") != "anthropic":
             # One key per session, kept across launches, unless a defect makes one per request.
             options["prompt_cache_key"] = uuid.uuid4().hex if flag("--cache-key-per-request") else CACHE_KEY
@@ -871,7 +919,13 @@ def unique(calls: dict, messages: list) -> None:
         used.add(call["id"])
 
 
+uncompacted: dict[int, str] = {}  # Tool results compaction cleared, by message.
+
+
 def save(messages: list) -> None:
+    if flag("--save-uncompacted"):
+        # As an agent that compacts the request, but not its session file.
+        messages = [{**m, "content": uncompacted.get(id(m), m["content"])} for m in messages]
     if flag("--reasoning-as-user"):
         saved = []
         for message in messages:
@@ -884,7 +938,11 @@ def save(messages: list) -> None:
 
 
 def start() -> list:
-    messages = json.loads(session.read_text()) if flag("--continue") and session.exists() else []
+    resumed = flag("--continue") and session.exists() and not flag("--forget-session")
+    messages = json.loads(session.read_text()) if resumed else []
+    if flag("--strict-resume") and messages and unanswered(messages):
+        print("fake: the session ends with calls that have no results", file=sys.stderr)
+        sys.exit(1)
     rules = Path("AGENTS.md")
     if not messages and rules.exists():
         messages.append({"role": "system", "content": rules.read_text()})
@@ -892,6 +950,13 @@ def start() -> list:
         role = "user" if flag("--system-as-user") else "system"
         messages.append({"role": role, "content": value("--system")})
     return messages
+
+
+def unanswered(messages: list) -> bool:
+    """Whether the last calls the model made have no results."""
+    calls = next((m.get("tool_calls") or [] for m in reversed(messages) if m["role"] == "assistant"), [])
+    answered = {m.get("tool_call_id") for m in messages if m["role"] == "tool"}
+    return any(call["id"] not in answered for call in calls)
 
 
 def says(error: Exception) -> str:

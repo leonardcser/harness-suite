@@ -31,8 +31,8 @@ Every case comes from the [spec](../SPEC.md).
 ## Core and controls
 
 A run without filters is the core: the check variants in `runner.CORE`, the same
-for every agent. Each core check has a test with a defective agent that it
-catches.
+for every agent. Every check that can fail, in the core or not, has a test with
+a defective agent that it catches.
 
 Every run measures each check variant once per agent. Each agent has a home
 route: its first API and tool source, the suite's MCP server first, where both

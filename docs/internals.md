@@ -62,8 +62,9 @@ uv run ruff check . && uv run ruff format --check .
 ```
 
 - `tests/fake_harness.py` is a small agent with flags that add one defect each.
-  `tests/test_checks.py` runs every scenario against it, so each check passes a
-  good agent and catches a broken one.
+  `DEFECTS` in `tests/test_checks.py` names one defect for every check that can
+  fail or find a gap, and a test requires it: each check passes the clean agent
+  and catches a broken one.
 - One test runs every case on the clean fake from its recipe alone, so a new
   agent needs only its TOML file.
 - `dev/compare.py RUN_A RUN_B` lists the checks whose verdict differs between
