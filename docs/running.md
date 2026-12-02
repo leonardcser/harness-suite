@@ -10,8 +10,9 @@ uv run python -m harness_suite images                     # build the images
 uv run python -m harness_suite harnesses                  # recipes and images
 uv run python -m harness_suite list                       # checks and levels
 
-uv run python -m harness_suite run --quick --harness pi   # required checks
-uv run python -m harness_suite run                        # everything
+uv run python -m harness_suite run --harness pi           # the core checks
+uv run python -m harness_suite run                        # the core, every agent
+uv run python -m harness_suite run --harness pi --check all
 uv run python -m harness_suite run --harness pi --check tools --api chat
 uv run python -m harness_suite run --harness pi --host    # pi from PATH
 uv run python -m harness_suite run --command 'pi=node ~/pi/cli.js'
@@ -22,7 +23,8 @@ uv run python -m harness_suite export results/RUN [results/RERUN] RUN.json
 
 ## Options
 
-- `--check`: a check ID (`tools.round-trip`) or an area (`tools`).
+- `--check`: a check ID (`tools.round-trip`), an area (`tools`), or `all`. Any
+  filter runs those checks instead of the core.
 - `--api`: `chat`, `responses` or `anthropic`.
 - `--tools`: `mcp` or `native`.
 - `--frontend`: `headless` or `tui`.
@@ -34,17 +36,17 @@ failures. Ctrl-C stops every agent the run started.
 
 ## New agent
 
-1. Run with `--quick`: each required check once, headless, in about a minute. It
-   prints the required grid and "Fix these first", in the spec's order.
-2. Run everything headless.
-3. Add `--frontend tui`.
+1. Run the core: `run --harness NAME`. It prints the grid and "Fix these first",
+   in the spec's order.
+2. Run every check: `--check all`. Each check variant runs once per frontend, on
+   a configured API and the agent's own tools first.
 
 ## Own agent
 
 Write a [recipe](recipes.md), then run it alone:
 
 ```sh
-uv run python -m harness_suite run --quick --harness path/to/mine.toml
+uv run python -m harness_suite run --harness path/to/mine.toml
 uv run python -m harness_suite run --harness path/to/mine.toml --check tools
 ```
 

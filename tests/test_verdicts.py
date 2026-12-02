@@ -1,11 +1,14 @@
 """Counterexamples for verdicts that must require positive evidence."""
 
+import io
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from harness_suite import engine, limits, recipe, report
+from harness_suite import engine, limits, recipe, report, runner
 from harness_suite.evidence import LaunchRecord, Run, Served
 from harness_suite.fixture import marker
 from harness_suite.messages import Call, Reply, Result, Text
@@ -177,3 +180,49 @@ class RunVerdict(unittest.TestCase):
     def test_scope_disables_argument_expansion(self):
         with patch.object(limits, "available", return_value=True):
             self.assertIn("--expand-environment=no", limits.scope(1000))
+
+    def test_core_excludes_failed_prompt_control_from_results(self):
+        harness = recipe.load(str(Path(__file__).with_name("fake.toml")))
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(engine, "execute", return_value=(None, "fixture unavailable")) as launched,
+            patch.object(limits, "wait_for_room"),
+            redirect_stdout(io.StringIO()),
+        ):
+            path = Path(folder, "run")
+            self.assertEqual(runner.run(path, [harness], [], host=True, core=True), [])
+            manifest, rows = runner.raw(path)
+            self.assertEqual(rows, [])
+            self.assertEqual(manifest["harnesses"], {})
+            self.assertEqual(manifest["cases"], 0)
+            self.assertIn(harness.name, manifest["excluded"])
+            self.assertTrue(list(path.glob("cases/**/cli.answer/unicode/result.json")))
+        self.assertEqual(launched.call_count, 1)
+
+    def test_failed_tool_control_blocks_dependent_launches(self):
+        harness = recipe.load(str(Path(__file__).with_name("fake.toml")))
+
+        def execute(case, *_):
+            self.assertEqual((case.id, case.variant), ("tools.round-trip", "text"))
+            return None, "fixture unavailable"
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(engine, "execute", side_effect=execute) as launched,
+            patch.object(limits, "wait_for_room"),
+            redirect_stdout(io.StringIO()),
+        ):
+            rows = runner.run(
+                Path(folder, "run"),
+                [harness],
+                [RoundTrip, Framing],
+                apis=["chat"],
+                sources=["native"],
+                frontends=["headless"],
+                host=True,
+            )
+        self.assertEqual(launched.call_count, 1)
+        framing = [r for r in rows if r["check"] == "stream.framing"]
+        self.assertTrue(framing)
+        self.assertEqual({r["result"] for r in framing}, {"skip"})
+        self.assertTrue(all("plain tool round trip" in r["detail"] for r in framing))

@@ -34,7 +34,7 @@ images, also podman.
 
 ```sh
 uv run python -m harness_suite harnesses                 # the agents it knows
-uv run python -m harness_suite run --quick --harness pi  # required checks, in a minute
+uv run python -m harness_suite run --harness pi         # the core checks, in a minute
 uv run python -m harness_suite report results/RUN --details
 ```
 
@@ -44,7 +44,6 @@ Write a recipe: one TOML file that tells the suite how to start the agent and
 point it at a provider URL. Then run it.
 
 ```sh
-uv run python -m harness_suite run --quick --harness path/to/mine.toml
 uv run python -m harness_suite run --harness path/to/mine.toml
 ```
 

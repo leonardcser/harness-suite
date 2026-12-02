@@ -185,12 +185,17 @@ def about(name: str) -> dict:
 
 def export(manifest: dict, rows: list[dict]) -> dict:
     """The checks, the agents, and every row, for other tools to read."""
-    used = {r["check"] for r in rows}
+    used = defaultdict(set)
+    for row in rows:
+        used[row["check"]].add(row["variant"])
+    core = manifest.get("profile") == "core"
     checks = []
     for info, scenario in all_checks():
         if info.id not in used:
             continue
         variants = [v for v in scenario.variants if info.applies(v)] if scenario.id else ["default"]
+        if core:
+            variants = [v for v in variants if v in used[info.id]]
         checks.append(
             {
                 "id": info.id,
@@ -200,15 +205,26 @@ def export(manifest: dict, rows: list[dict]) -> dict:
                 "variants": variants,
             }
         )
+    tree = spec.tree()
+    if core:
+        for area in tree:
+            for section in area["sections"]:
+                section["cases"] = [c for c in section["cases"] if c.get("check") in used]
+            area["sections"] = [s for s in area["sections"] if s["cases"]]
+        tree = [a for a in tree if a["sections"]]
     keys = ("harness", "api", "tools", "frontend", "case", "check", "variant", "result", "summary", "detail")
     return {
-        "run": {k: manifest.get(k) for k in ("started", "finished", "commit", "source_sha256")},
+        "run": {
+            k: manifest[k]
+            for k in ("started", "finished", "commit", "source_sha256", "profile", "excluded")
+            if k in manifest
+        },
         "harnesses": {
             k: {"version": v["version"], "runs_in": v.get("runs_in"), **about(v.get("name", k))}
             for k, v in manifest["harnesses"].items()
         },
         "checks": checks,
-        "spec": spec.tree(),
+        "spec": tree,
         "rows": [{k: r[k] for k in keys} for r in rows],
     }
 

@@ -3,7 +3,6 @@
 python -m harness_suite list
 python -m harness_suite harnesses
 python -m harness_suite images [NAME ...]
-python -m harness_suite run --quick --harness NAME
 python -m harness_suite run [--harness NAME] [--check ID] [--api API] [--tools MODE] [--frontend NAME]
 python -m harness_suite report results/RUN [--details]
 python -m harness_suite export results/RUN [results/RERUN ...] OUTPUT.json
@@ -18,7 +17,6 @@ import time
 from pathlib import Path
 
 from . import images, limits, recipe, report, runner
-from .results import REQUIRED
 from .sandbox import image_exists
 from .scenarios import all_checks, all_scenarios, find
 
@@ -39,15 +37,10 @@ def main() -> int:
     built.add_argument("names", nargs="*", metavar="NAME", help="recipe names; default: every recipe with [install]")
     run = commands.add_parser("run", help="run checks against harnesses")
     run.add_argument("--harness", action="append", help="a recipe name or .toml path; repeatable")
-    run.add_argument("--check", action="append", help="a check or scenario ID, or an area like tools; repeatable")
+    run.add_argument("--check", action="append", help="a check or scenario ID, an area like tools, or all; repeatable")
     run.add_argument("--api", action="append", choices=recipe.APIS)
     run.add_argument("--tools", action="append", choices=("mcp", "native"))
     run.add_argument("--frontend", action="append", choices=("headless", "tui"))
-    run.add_argument(
-        "--quick",
-        action="store_true",
-        help="only the required checks, once each, headless on the first API: a first result in minutes",
-    )
     run.add_argument(
         "--host",
         action="store_true",
@@ -105,9 +98,13 @@ def main() -> int:
         limits.enter()
         names = args.harness or recipe.available()
         recipes = [recipe.load(name) for name in names]
-        scenarios = [s for selector in args.check for s in find(selector)] if args.check else all_scenarios()
-        if not scenarios:
-            parser.error("no check matches --check")
+        # With no filter, every agent runs the same core, for a comparison.
+        core = not (args.check or args.api or args.tools or args.frontend)
+        scenarios = all_scenarios()
+        if args.check and "all" not in args.check:
+            scenarios = [s for selector in args.check for s in find(selector)]
+            if not scenarios:
+                parser.error("no check matches --check")
         overrides = {}
         for item in args.overrides:
             name, _, words = item.partition("=")
@@ -124,14 +121,11 @@ def main() -> int:
             args.host,
             overrides,
             args.jobs,
-            args.frontend or (["headless"] if args.quick else None),
-            args.quick,
+            args.frontend,
+            core=core,
         )
-        if args.quick:
-            print(report.render([r for r in rows if r["level"] == REQUIRED]))
-            print("\n" + report.fix_first(rows))
-        else:
-            print(report.render(rows))
+        print(report.render(rows))
+        print("\n" + report.fix_first(rows))
         print(f"\nResults: {output}")
         return report.exit_status(rows)
     if args.command == "export":

@@ -257,15 +257,17 @@ def validity(scenario: Scenario, run: Run) -> Outcome | None:
     return failed("invalid request", f"{where}, request {exchange.number} ({exchange.api}): {rejection.text}")
 
 
-def case(scenario: Scenario, sandbox_factory, directory: Path) -> list[dict]:
+def case(scenario: Scenario, sandbox_factory, directory: Path, *, blocked: str | None = None) -> list[dict]:
     """Run a case; its rows. A sandbox factory that is a string says why the
-    agent cannot run at all."""
+    agent cannot run at all; `blocked` says why the case is not launched."""
     started = time.monotonic()
     checks = [(info, name) for info, name in scenario.checks() if info.applies(scenario.variant, scenario.api)]
     if isinstance(sandbox_factory, str):
         return [row(info, scenario, skipped(sandbox_factory), 0) for info, _ in checks]
     if lacking := requirement(scenario):
         return [row(info, scenario, lacking, 0) for info, _ in checks]
+    if blocked:
+        return [row(info, scenario, skipped(blocked), 0) for info, _ in checks]
     directory.mkdir(parents=True, exist_ok=True)
     outcomes: list[tuple[CheckInfo, Outcome]]
     sandbox = sandbox_factory()

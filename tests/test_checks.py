@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest import mock
 
 from harness_suite import engine, limits, recipe, runner
-from harness_suite.results import REQUIRED
 from harness_suite.sandbox import Host
 from harness_suite.scenarios import all_checks, all_scenarios
 
@@ -98,6 +97,21 @@ NOT_MEASURED = {"session.switch-effort", "settings.effort"}
 UNSUPPORTED = {"mcp.sampling"}
 
 
+# A defect that each core check catches: (variant, defect, result, summary).
+# The core compares agents on these checks alone, so each must be able to fail.
+CORE_DEFECTS = {
+    "cli.answer": ("long", "--cut-output", "fail", "changed"),
+    "cli.exit-status": ("failure", "--exit-zero", "gap", "exit 0"),
+    "request.input": ("whitespace", "--mangle-input", "fail", "changed"),
+    "request.model": ("plain", "--wrong-model", "fail", "wrong model"),
+    "errors.retry": ("server", "--no-retry", "gap", "stopped"),
+    "errors.final": ("auth", "--retry-any", "gap", "kept retrying"),
+    "stream.ended-early": ("cut", "--trust-early-end", "gap", "exit 0"),
+    "tools.round-trip": ("text", "--clip", "fail", "clipped"),
+    "tools.parallel": ("three-mixed", "--swap-results", "fail", "wrong result"),
+}
+
+
 class EveryCase(unittest.TestCase):
     """A harness needs only its recipe: every case of every scenario runs on
     the clean fake agent, on each API, headless and in its TUI, in one run."""
@@ -106,7 +120,15 @@ class EveryCase(unittest.TestCase):
     def setUpClass(cls):
         scenarios = list(dict.fromkeys(scenario for _, scenario in all_checks()))
         with tempfile.TemporaryDirectory() as folder:
-            cls.rows = runner.run(Path(folder, "run"), [fake()], scenarios, host=True, jobs=limits.jobs())
+            cls.rows = runner.run(
+                Path(folder, "run"),
+                [fake()],
+                scenarios,
+                apis=list(recipe.APIS),
+                sources=["native", "mcp"],
+                host=True,
+                jobs=limits.jobs(),
+            )
 
     def test_nothing_fails(self):
         bad = [r for r in self.rows if r["result"] in ("error", "fail", "gap")]
@@ -154,25 +176,31 @@ class IdleAgent(unittest.TestCase):
                 self.assertEqual(passing, [], "\n".join(f"{r['case']} {r['check']}: {r['summary']}" for r in passing))
 
 
-class Quick(unittest.TestCase):
-    def test_each_required_variant_runs_once_with_the_agents_own_tools(self):
-        cases = runner.quick_cases(runner.plan([fake()], all_scenarios(), frontends=["headless"]))
-        found = [(info.id, c.variant) for c in cases for info, _ in c.checks() if info.level == REQUIRED]
-        wanted = {
-            (info.id, v)
-            for info, s in all_checks()
-            if info.level == REQUIRED and s.id
-            for v in s.variants
-            if info.applies(v)
-        }
-        self.assertEqual({key for key in found if key in wanted}, wanted)
-        self.assertEqual(len(cases), len({(type(c), c.variant) for c in cases}))
-        for case in cases:
-            # The first API and the agent's own tools, unless the variant cannot run there.
-            if case.api != "chat":
-                self.assertFalse(type(case)(case.variant, "chat", case.source, case.recipe).fits(), case.id)
-            if case.source == "mcp" and "native" in case.sources:
-                self.assertFalse(type(case)(case.variant, case.api, "native", case.recipe).fits(), case.id)
+class CaseSelection(unittest.TestCase):
+    def test_default_keeps_every_check_without_the_cross_product(self):
+        planned = runner.plan([fake()], all_scenarios())
+
+        def covered(cases):
+            return {
+                (info.id, c.variant, c.frontend)
+                for c in cases
+                for info, _ in c.checks()
+                if info.applies(c.variant, c.api)
+            }
+
+        selected = runner.representative_cases(planned)
+        self.assertEqual(covered(selected), covered(planned))
+        self.assertLess(len(selected), len(planned) // 2)
+
+    def test_explicit_api_and_tool_choices_keep_the_full_selection(self):
+        planned = runner.plan([fake()], all_scenarios(), list(recipe.APIS), ["native", "mcp"])
+        self.assertEqual(set(runner.representative_cases(planned, recipe.APIS, ("native", "mcp"))), set(planned))
+
+    def test_core_runs_every_core_variant_on_one_route(self):
+        cases, excluded = runner.core_cases([fake()])
+        self.assertEqual(excluded, {})
+        self.assertEqual({(c.id, c.variant) for c in cases}, {(k, v) for k, vs in runner.CORE.items() for v in vs})
+        self.assertEqual(len({(c.api, c.source) for c in cases if c.uses_tools(c.variant)}), 1)
 
 
 class TuiAgent(unittest.TestCase):
@@ -258,6 +286,13 @@ class DefectiveAgent(unittest.TestCase):
         if summary:
             self.assertEqual(row["summary"], summary, row)
 
+    def test_every_core_check_catches_a_defect(self):
+        self.assertEqual(set(CORE_DEFECTS), set(runner.CORE))
+        for check, (variant, defect, result, summary) in CORE_DEFECTS.items():
+            with self.subTest(check):
+                self.assertIn(variant, runner.CORE[check])
+                self.assertCaught(check, variant, defect, result, summary)
+
     def test_banner_line_ends_the_reader(self):
         self.assertCaught("mcp.framing", "banner", "--mcp-strict-lines", result="gap", source="mcp")
 
@@ -308,10 +343,7 @@ class DefectiveAgent(unittest.TestCase):
             "cli.empty-prompt", "whitespace", "--allow-empty-prompt", result="gap", summary="sent a request"
         )
 
-    def test_reply_that_ended_early_taken_as_done(self):
-        for variant in ("cut", "length"):
-            with self.subTest(variant):
-                self.assertCaught("stream.ended-early", variant, "--trust-early-end", result="gap", summary="exit 0")
+    def test_empty_reply_taken_as_done(self):
         self.assertCaught("stream.empty-reply", "empty", "--trust-early-end", result="label", summary="exit 0")
 
     def test_dropped_result(self):
@@ -322,17 +354,8 @@ class DefectiveAgent(unittest.TestCase):
     def test_double_execution(self):
         self.assertCaught("tools.round-trip", "text", "--run-twice", summary="ran twice")
 
-    def test_clipped_small_result(self):
-        self.assertCaught("tools.round-trip", "text", "--clip", summary="clipped")
-
     def test_crash_on_binary_output(self):
         self.assertCaught("shell.binary", "default", "--strict-decode", summary="no result")
-
-    def test_wrong_model(self):
-        self.assertCaught("request.model", "plain", "--wrong-model", summary="wrong model")
-
-    def test_changed_input(self):
-        self.assertCaught("request.input", "whitespace", "--mangle-input", summary="changed")
 
     def test_running_a_broken_call(self):
         self.assertCaught("tools.incomplete", "malformed-json", "--run-broken", summary="ran broken call")
@@ -343,9 +366,6 @@ class DefectiveAgent(unittest.TestCase):
     def test_reasoning_in_a_user_message(self):
         row = outcome("reasoning.history", "same-model", "--reasoning-as-user")
         self.assertEqual(row["summary"], "in a user message", row)
-
-    def test_no_retry(self):
-        self.assertCaught("errors.retry", "server", "--no-retry", result="gap")
 
     def test_tool_result_without_observed_eof(self):
         self.assertCaught("shell.stdin", "default", "--stdin-pipe", result="gap", summary="no EOF")
@@ -419,7 +439,6 @@ class DefectiveAgent(unittest.TestCase):
         self.assertCaught("context.overflow", "text", "--no-compact", result="gap", summary="stopped")
 
     def test_cli_defects(self):
-        self.assertCaught("cli.exit-status", "failure", "--exit-zero", result="gap", summary="exit 0")
         self.assertCaught("cli.json", "failure", "--exit-zero", result="gap", summary="exit 0")
 
     def test_tool_missing_before_the_server_was_listed_is_not_measured(self):
@@ -460,7 +479,6 @@ class DefectiveAgent(unittest.TestCase):
         self.assertEqual(row["summary"], "key missing", row)
 
     def test_answer_on_stdout(self):
-        self.assertCaught("cli.answer", "long", "--cut-output", summary="changed")
         self.assertCaught("cli.no-escapes", "unicode", "--color", result="gap", summary="escape codes")
 
     def test_agent_that_ignores_the_proxy_is_not_measured(self):

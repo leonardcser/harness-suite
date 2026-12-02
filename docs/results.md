@@ -28,8 +28,15 @@ Every case comes from the [spec](../SPEC.md).
 - `request.valid` is a required check that every case feeds. A request the real
   API would reject fails it, unless the case provokes that rule on purpose.
 
-## Repeatable
+## Core and controls
 
-The suite scripts every step, so the same agent version gives the same verdicts.
-If the plain tool call (`tools.round-trip` `text`) fails, the other tool cases
-of that agent are not measured instead of failing again.
+A run without filters is the core: the checks in `runner.CORE`, on one API and
+tool source per agent, the same for every agent. Each core check has a test with
+a defective agent that it catches.
+
+Two controls run first. In the core, an agent whose plain prompt (`cli.answer`
+`unicode`) gives no verdict, or whose plain tool call (`tools.round-trip`
+`text`) does not pass, is left out of the results; the reason is in `run.json`
+under `excluded`. In other runs, a tool group (agent, frontend, API and tool
+source) whose plain tool call does not pass launches no other tool case: those
+cases are not measured.

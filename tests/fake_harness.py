@@ -435,7 +435,8 @@ def post(messages: list, tools: list, options: dict) -> wire.Turn:
     if flag("--header"):
         name, _, given = value("--header").partition(":")
         headers[name.strip()] = given.strip()
-    for attempt in range(2):
+    tries = 6 if flag("--retry-any") else 2
+    for attempt in range(tries):
         try:
             request = Request(base() + path, json.dumps(body).encode(), headers)
             with provider_opener().open(request, timeout=30) as response:
@@ -443,7 +444,8 @@ def post(messages: list, tools: list, options: dict) -> wire.Turn:
         except HTTPError as error:
             error.body = error.read().decode(errors="replace")
             wait = asked_wait(error.headers)
-            if error.code in (429, 500, 502, 503, 529) and attempt == 0 and not flag("--no-retry") and wait <= 60:
+            transient = error.code in (429, 500, 502, 503, 529) and attempt == 0 and not flag("--no-retry")
+            if (transient and wait <= 60) or (flag("--retry-any") and attempt < tries - 1):
                 time.sleep(wait)
                 continue
             raise
@@ -752,6 +754,12 @@ def run_tools(calls: dict, messages: list) -> None:
             sys.stdout.flush()
         if not flag("--drop-result"):
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
+    if flag("--swap-results") and len(calls) > 1:
+        # Each result goes back under the ID of the next call.
+        results = messages[-len(calls) :]
+        ids = [m["tool_call_id"] for m in results]
+        for message, id in zip(results, ids[1:] + ids[:1], strict=True):
+            message["tool_call_id"] = id
     attach(images, messages)
 
 
