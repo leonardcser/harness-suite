@@ -119,6 +119,8 @@ def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | No
     (directory / "fixture-calls.jsonl").write_text("".join(json.dumps(e) + "\n" for e in run.fixture))
     if provider.failure:
         return run, provider.failure
+    if bug := next((e for e in run.fixture if e.get("event") == "fixture-error"), None):
+        return run, f"The fixture failed: {bug['error']}"
     if run.missing_at is not None and not listed_in_time(run):
         if not scenario.tool_may_be_missing or listed_late(run):
             run.unmeasured = "The agent asked the model before it had listed its MCP server's tools."

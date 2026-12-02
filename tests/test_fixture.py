@@ -85,6 +85,12 @@ class Streamable(unittest.TestCase):
         self.assertEqual(answer["id"], 3)
         self.assertIn(fixture.marker("t1"), answer["result"]["content"][0]["text"])
 
+    def test_a_call_with_arguments_that_are_not_an_object_gets_an_error(self):
+        session = self.open()
+        call = {**CALL, "params": {"name": "suite_fixture", "arguments": ["echo"]}}
+        _, _, body = post(self.url, call, session)
+        self.assertEqual(data(body)[-1]["error"]["code"], -32602)
+
     def test_requests_without_the_session_are_refused(self):
         self.assertEqual(post(self.url, LIST)[0], 400, "before initialize")
         session = self.open()

@@ -463,8 +463,24 @@ class Server:
             }.get(method, {})
             self.ask(method, params, about)
 
+    def guarded_tool(self, id, params: dict, cancel: threading.Event) -> None:
+        """Answer a call; a bug in the fixture is logged for the suite to
+        report, instead of leaving the agent waiting on an answer."""
+        try:
+            self.tool(id, params, cancel)
+        except Exception as error:
+            self.log({"event": "fixture-error", "error": f"{type(error).__name__}: {error}"})
+            self.running.pop(id, None)
+            self.send({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "fixture error"}}, id)
+
     def tool(self, id, params: dict, cancel: threading.Event) -> None:
         arguments = params.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            # As an MCP server does: the arguments of a call are an object.
+            self.running.pop(id, None)
+            error = {"code": -32602, "message": "Invalid params: arguments must be an object"}
+            self.send({"jsonrpc": "2.0", "id": id, "error": error}, id)
+            return
         token = (params.get("_meta") or {}).get("progressToken")
         if self.profile["asks"]:
             self.asks(id)
@@ -526,7 +542,7 @@ class Server:
         id = message["id"]
         if method == "tools/call":
             cancel = self.running[id] = threading.Event()
-            threading.Thread(target=self.tool, args=(id, params, cancel), daemon=True).start()
+            threading.Thread(target=self.guarded_tool, args=(id, params, cancel), daemon=True).start()
             return
         result = None
         if method == "initialize":
