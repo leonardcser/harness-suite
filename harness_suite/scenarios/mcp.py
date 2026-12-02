@@ -583,7 +583,7 @@ class Elicitation(Capability):
     title = "The agent answers the server's question to the user"
     description = (
         "If the agent declares `elicitation`, the server asks the user for a value"
-        " while a call runs. Headless, no user is there: the agent should still"
+        " while a call runs. No user is there in headless mode: the agent should still"
         " answer, for example by declining, so the call does not hang."
     )
     method, capability = "elicitation/create", "elicitation"

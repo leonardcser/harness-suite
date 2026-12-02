@@ -22,7 +22,7 @@ def turn(call_id: str) -> list[dict]:
 class Classify(unittest.TestCase):
     def setUp(self):
         scenario = find("tools.sequence")[0]("default", "chat", "native", fake())
-        self.model = Model(scenario, Run("default", "chat", "native", "headless"), {})
+        self.model = Model(scenario, Run("default", "chat", "native"), {})
         self.model.issued = {"c1", "c2"}
         self.model.tracks[0].pending = Served(1, 2, [Call("c2", "shell", "{}")], [])
         self.model.tracks[0].cut = "SUITE_PARTIAL " * 10  # A reply whose stream broke off.

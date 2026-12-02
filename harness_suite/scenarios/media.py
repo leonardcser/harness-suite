@@ -133,7 +133,7 @@ class PromptImage(Scenario):
     description = (
         "The user's prompt names a workspace image as `@picture.png`, as people"
         " point an agent at a screenshot. The label shows whether the first request"
-        " already holds it as an image, without a tool call, in the TUI as headless."
+        " already holds it as an image, without a tool call."
     )
 
     def files(self):

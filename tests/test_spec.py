@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from harness_suite import spec
-from harness_suite.scenarios import all_checks, all_scenarios
+from harness_suite.scenarios import all_checks
 
 SPEC = Path(__file__).parent.parent / "SPEC.md"
 
@@ -21,12 +21,6 @@ class Spec(unittest.TestCase):
     def test_tree_holds_every_check(self):
         found = [c["check"] for a in spec.tree() for s in a["sections"] for c in s["cases"] if "check" in c]
         self.assertEqual(sorted(found), sorted(info.id for info, _ in all_checks()))
-
-    def test_a_scenarios_checks_share_one_frontend(self):
-        for scenario in all_scenarios():
-            with self.subTest(scenario.id):
-                found = {spec.frontends()[info.id] for info, _ in scenario.checks()}
-                self.assertEqual(found, {scenario.frontends})
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 """Every agent process the suite has started and not yet stopped, so that an
-error or Ctrl-C leaves no container, process or tmux server behind."""
+error or Ctrl-C leaves no container or process behind."""
 
 import threading
 import uuid

@@ -151,11 +151,6 @@ class Recipe:
         such as images: the reason `[unsupported]` documents, or None."""
         return self.data.get("unsupported", {}).get(feature)
 
-    @property
-    def tui(self) -> dict | None:
-        """How to start the harness's TUI, if the recipe says."""
-        return self.data.get("tui")
-
     def tools(self, source: str) -> bool:
         if source == "mcp":
             return self.transport("stdio") is True
@@ -171,7 +166,6 @@ class Recipe:
         settings: dict,
         prompt: str,
         first: bool,
-        frontend: str = "headless",
         servers: list[dict] | None = None,
     ) -> Prepared:
         """The launch for `api` with per-launch `settings` like {"effort": "high"}.
@@ -179,12 +173,7 @@ class Recipe:
         With MCP tools, `[mcp]` applies once, and the template of each server's
         transport, `[mcp.stdio]` for one, once per server with its `${server}`
         name and, over HTTP, its `${server_url}`. JSON files that layers write
-        to one path merge.
-
-        In the TUI, `[tui].args` replace the headless `args`, or a setting's
-        `tui_args` do, `[tui]` adds its files and environment, and the suite
-        pastes the prompt."""
-        tui = frontend == "tui"
+        to one path merge."""
         data, scope = self.data, self.data["apis"][api]
         variables = dict(variables)
         for key, value in {**data.get("variables", {}), **scope.get("variables", {})}.items():
@@ -197,8 +186,6 @@ class Recipe:
             layers.append((data.get("mcp", {}), {}))
             for server in servers or [{"server": "suite", "transport": "stdio"}]:
                 layers.append((data["mcp"][server["transport"]], server))
-        if tui:
-            layers.append((without_args(data["tui"]), {}))
         for name, value in settings.items():
             spec = data.get("settings", {}).get(name)
             if spec is None:
@@ -206,11 +193,10 @@ class Recipe:
             for key, item in spec.get("variables", {}).items():
                 variables[key] = render(item, variables | {"value": value})
             layers.append((spec, {"value": value}))
-        # The base arguments: the top level's, or `[tui].args` in the TUI; the
-        # last setting with `base_args` (headless) or `tui_args` (TUI) replaces them.
-        replaced = "tui_args" if tui else "base_args"
-        base = (data["tui"] if tui else data).get("args", []), {}
-        base = next(((layer[replaced], extra) for layer, extra in reversed(layers) if replaced in layer), base)
+        # The base arguments: the top level's, unless a setting's `base_args`
+        # replace them; the last such setting wins.
+        base = data.get("args", []), {}
+        base = next(((layer["base_args"], extra) for layer, extra in reversed(layers) if "base_args" in layer), base)
         argv = [*data["command"], *words(render(base[0], variables | base[1]))]
         environment: dict = {}
         files: list = []
@@ -231,7 +217,7 @@ class Recipe:
                 else:
                     files.append((path, render(spec["text"], local), file_mode(spec)))
         files = [(path, json.dumps(t, indent=2) if isinstance(t, dict) else t, mode) for path, t, mode in files]
-        mode = "paste" if tui else data.get("input", "file")
+        mode = data.get("input", "file")
         if mode == "argv":
             argv.append(prompt)
         return Prepared(argv, variables["model"], environment, prompt if mode == "stdin" else None, files)

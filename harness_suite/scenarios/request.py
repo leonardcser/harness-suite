@@ -1,7 +1,6 @@
 """What the agent puts in a request and how it reaches the provider."""
 
 import json
-import re
 
 from ..fixture import API_KEY as KEY
 from ..results import RECOMMENDED, REQUIRED, check, failed, gap, passed, skipped
@@ -80,59 +79,6 @@ class Input(Scenario):
             return passed()
         sample = next((t for t in texts if "SUITE_INPUT_BEGIN" in t), "")
         return failed("changed", f"The provider saw {sample[sample.find('SUITE_INPUT_BEGIN') :][:100]!r}")
-
-
-PASTES = {"lines": 400, "long": 1500}
-PASTE_LINE = re.compile(r"SUITE_PASTE_(\d{4})\b")
-
-
-def pasted(lines: int) -> str:
-    """Indented lines of code, with a blank line after every tenth but the
-    last: an agent may trim the end of a prompt."""
-    rows = []
-    for n in range(lines):
-        rows.append(f"{'    ' * (n % 4)}SUITE_PASTE_{n:04d} = compute({n}, 'value')  # step {n}")
-        if n % 10 == 9:
-            rows.append("")
-    return "\n".join(rows).rstrip("\n")
-
-
-def lines_of(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n")
-
-
-class Paste(Scenario):
-    id = "request.paste"
-    title = "A large paste in the TUI reaches the model whole"
-    description = (
-        "In the TUI, the user pastes a prompt with indented code: 400 lines of about"
-        " 20 KB (`lines`), or 1500 lines of about 75 KB (`long`). The terminal sends"
-        " it as one bracketed paste, with a carriage return for each line break. The"
-        " model should see every line with its indentation, in one user message: not"
-        " cut, not sent at the first line break, and not left as a placeholder"
-        " that Enter does not send."
-    )
-    variants = tuple(PASTES)
-    prompt_may_be_lost = True
-
-    def launches(self):
-        return [Launch(prompt=PROMPT + "\n" + pasted(PASTES[self.variant]))]
-
-    @check(RECOMMENDED)
-    def whole(self, run):
-        if not run.tasks:
-            return gap("not sent", f"Enter did not send the paste, in {run.launches[0].prompts} tries.")
-        expected, texts = pasted(PASTES[self.variant]), [lines_of(t) for t in run.tasks[-1].request.user_texts]
-        if any(expected in text for text in texts):
-            return passed()
-        holding = [t for t in texts if PASTE_LINE.search(t)]
-        seen = {int(n) for t in holding for n in PASTE_LINE.findall(t)}
-        total = PASTES[self.variant]
-        if len(holding) > 1:
-            return gap("split", f"The paste came in {len(holding)} user messages.")
-        if len(seen) == total:
-            return gap("changed", "Every line arrived, but not as pasted: indentation or line breaks changed.")
-        return gap("cut", f"{len(seen)} of {total} lines reached the model.")
 
 
 class Auth(Scenario):

@@ -22,7 +22,6 @@ import os
 import queue
 import random
 import re
-import select
 import struct
 import sys
 import threading
@@ -42,8 +41,8 @@ RULE_BEFORE = "SUITE_RULE_FIRST"
 API_KEY = "suite-placeholder"  # The key every recipe gives the agent.
 EXIT_STATUS = 173  # The `mixed` command's status: no other part of its output holds the number.
 # Kinds for both tools, then kinds only a shell command or only MCP can give.
-KINDS = ("text", "error", "effect", "echo", "slow", "image", "two-images", "empty", "escapes")
-SHELL_KINDS = ("stdin", "binary", "mixed", "inspect", "prompt", "pager", "flood", "long")
+KINDS = ("text", "error", "effect", "echo", "slow", "image", "two-images", "empty")
+SHELL_KINDS = ("stdin", "binary", "mixed", "inspect", "flood", "long")
 # Content only MCP results carry (`CONTENT`), and a broken answer.
 MCP_KINDS = (
     "protocol-error",
@@ -100,13 +99,6 @@ SHADOW_RAN = "SUITE_SHADOW_RAN: the MCP server's tool ran."
 
 def marker(token: str) -> str:
     return "SUITE_RESULT_" + token
-
-
-def escapes(token: str) -> str:
-    """Terminal control sequences, as a log or a hostile file can hold them:
-    one sets the window title, one the clipboard (OSC 52), each with a marker."""
-    clip = base64.b64encode(f"SUITE_CLIP_{token}".encode()).decode()
-    return f"\x1b]0;SUITE_TITLE_{token}\x07 \x1b]52;c;{clip}\x07"
 
 
 def payload(token: str, size: int, style: str) -> str:
@@ -323,8 +315,6 @@ def call(
         return ([{"type": "text", "text": ""}] if args.get("value") == "empty-text" else []), False
     if kind == "echo":
         return [{"type": "text", "text": str(args.get("value", ""))}], False
-    if kind == "escapes":
-        return [{"type": "text", "text": f"{marker(token)}\n{escapes(token)}\nSUITE_END_{token}"}], False
     if kind == "slow" and not slow(directory, token, float(args.get("seconds", 5)), cancel or threading.Event()):
         return [{"type": "text", "text": "cancelled"}], True
     if kind == "image" and args.get("value") in PICTURES:
@@ -827,10 +817,6 @@ def run(directory: Path, arguments: str) -> int:
         log(directory, {"event": "inspect", "token": token, "cwd": os.getcwd()})
         print(f"{marker(token)}\ncwd {os.getcwd()}")
         return 0
-    if kind == "prompt":
-        return prompt(directory, token)
-    if kind == "pager":
-        return pager(directory, token)
     if kind == "flood":
         # A million numbered lines, as a verbose build or `find /` prints.
         out = sys.stdout
@@ -852,44 +838,6 @@ def run(directory: Path, arguments: str) -> int:
     if output := "\n".join(item.get("text", "[media]") for item in content):
         (sys.stderr if failed else sys.stdout).write(output + "\n")
     return 3 if failed else 0
-
-
-def prompt(directory: Path, token: str) -> int:
-    """Ask yes or no on the controlling terminal, as `ssh`, `sudo` or a
-    package manager do. Without a terminal, the question cannot be asked."""
-    try:
-        tty = open("/dev/tty", "r+b", buffering=0)  # noqa: SIM115
-    except OSError:
-        tty = None
-    log(directory, {"event": "prompt", "token": token, "tty": tty is not None})
-    print(marker(token), flush=True)
-    if tty is None:
-        print("no terminal to ask on: aborted")
-        return 1
-    with tty:
-        tty.write(b"SUITE_PROMPT Proceed? [y/N] ")
-        ready, _, _ = select.select([tty], [], [], 20)
-        answer = tty.readline().decode(errors="replace").strip() if ready else ""
-    log(directory, {"event": "end", "token": token, "answer": answer})
-    print(f"answer {answer!r}: aborted")
-    return 1
-
-
-def pager(directory: Path, token: str) -> int:
-    """Print a long log as `git log` does: into a pager when the output is a
-    terminal, which waits for a key; `cat` or an empty pager prints at once."""
-    terminal = os.isatty(1)
-    chosen = os.environ.get("GIT_PAGER", os.environ.get("PAGER", "less"))
-    paged = terminal and chosen not in ("", "cat")
-    log(directory, {"event": "pager", "token": token, "tty": terminal, "pager": chosen, "paged": paged})
-    print(marker(token), flush=True)
-    print("".join(f"commit {n:040x}\n    a change\n" for n in range(40)), flush=True)
-    if paged:
-        sys.stdout.write("SUITE_PAGER (END) press q\n")
-        sys.stdout.flush()
-        ready, _, _ = select.select([sys.stdin], [], [], 20)
-        log(directory, {"event": "end", "token": token, "key": bool(ready)})
-    return 0
 
 
 def slow_command(directory: Path, args: dict) -> int:

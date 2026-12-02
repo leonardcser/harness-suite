@@ -50,17 +50,12 @@ arguments = { prompt = "${prompt}" }
 # Or [[native.subagent]] calls: one that starts it, then ones that wait; a
 # later call takes ${found}, what its `find` pattern matched in a result.
 
-[tui]                                        # the interactive UI, in tmux
-args = ["--model", "${model}"]               # replace the headless args
-# ready = "suite-model"                       # text the screen shows once the TUI can take the prompt
-# quit = "/quit"                              # the default
-
 [settings.continue]                          # what session checks may use
 args = ["--continue"]
 [settings.effort]
 args = ["--effort", "${value}"]
 [settings.read-only]                         # a mode that changes no file
-base_args = ["--print", "--plan", "--model", "${model}"]   # replace the headless args
+base_args = ["--print", "--plan", "--model", "${model}"]   # replace the base args
 [settings.normal-mode]                       # its default permissions, for workspace checks
 base_args = ["--print", "--model", "${model}"]   # without the flag that skips every prompt
 [settings.json]                              # its machine-readable output, for cli.json
@@ -89,7 +84,6 @@ images = "example sends only text to the model"
 | `provider_url`, `model`, `model_b`    | The scripted provider          |
 | `context_window`, `max_output_tokens` | Limits of the scenario         |
 | `python`, `fixture`, `fixture_dir`    | The fixture tool               |
-| `free_port`                           | A free host port               |
 | `server`, `server_url`                | An MCP server, in its template |
 
 A placeholder that fills a whole string keeps its type. `${name_json}` gives the

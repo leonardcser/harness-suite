@@ -37,10 +37,6 @@ text = '''
 smelt.mcp.register(${server_json}, { command = ${python_json}, args = { ${fixture_json}, "mcp", ${fixture_dir_json}, ${server_json} } })
 '''
 
-# The interactive UI.
-[tui]
-args = ["--config", "${home}/.config/smelt/init.lua", "--model", "suite/${model}", "--mode", "yolo"]
-
 [native.shell]
 name = "bash"
 arguments = { command = "${command}" }

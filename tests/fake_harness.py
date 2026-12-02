@@ -1,7 +1,6 @@
 """A tiny agent for testing the suite, with optional defects.
 
     fake_harness.py --api API --base URL --model M --prompt-file F [--continue] [MCP servers] [defect flags]
-    fake_harness.py --tui --api API --base URL --model M [defect flags]
 
 It speaks Chat Completions, Responses or Anthropic Messages (`fake_wire`).
 
@@ -9,8 +8,7 @@ It streams, runs `shell` tool calls in their own process group with an empty
 input and a 5 s limit, retries 429/5xx once, and saves its session in $HOME
 at the end of a turn so `--continue` can resume it. With
 `--mcp-stdio`, `--mcp-http` or `--mcp-sse` it also connects MCP servers and
-offers their tools. With `--tui` it is a small
-interactive UI: it shows and reads pasted prompts, and `/quit` exits. Each defect flag adds one defect.
+offers their tools. Each defect flag adds one defect.
 """
 
 import base64
@@ -28,10 +26,8 @@ import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import threading
 import time
-import tty
 import uuid
 import zlib
 from pathlib import Path
@@ -502,22 +498,17 @@ def execute(command: str) -> str:
     result comes when the command exits, even if a child keeps its output open."""
     stdin = subprocess.PIPE if flag("--stdin-pipe") else subprocess.DEVNULL
     # A script file holds a command of any length, which one argument of
-    # `sh -c` cannot. Its own session makes the command a process group,
-    # without a terminal, unless --share-terminal.
+    # `sh -c` cannot. Its own session makes the command a process group.
     script = tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False)  # noqa: SIM115
     with script:
         script.write(command)
-    # With --pty, the output is a terminal, as some agents give commands.
-    terminal = os.openpty() if flag("--pty") else None
     process = subprocess.Popen(
         ["sh", script.name],
         stdin=stdin,
-        stdout=terminal[1] if terminal else subprocess.PIPE,
+        stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        start_new_session=not flag("--share-terminal"),
+        start_new_session=True,
     )
-    if terminal:
-        os.close(terminal[1])
 
     def kill():
         os.killpg(process.pid, signal.SIGKILL)
@@ -525,11 +516,6 @@ def execute(command: str) -> str:
     chunks: list[bytes] = []
 
     def read():
-        if terminal:
-            with contextlib.suppress(OSError):  # The terminal closes with the command.
-                while data := os.read(terminal[0], 65536):
-                    chunks.append(data)
-            return
         while data := process.stdout.read1(65536):
             chunks.append(data)
 
@@ -749,9 +735,6 @@ def run_tools(calls: dict, messages: list) -> None:
                 output = f"Error: no tool named {call['name']}"
         if flag("--clip"):
             output = output[:100]
-        if flag("--raw-results") and flag("--tui"):
-            sys.stdout.write(output.replace("\n", "\r\n") + "\r\n")  # Tool output to the terminal as it came.
-            sys.stdout.flush()
         if not flag("--drop-result"):
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
     if flag("--swap-results") and len(calls) > 1:
@@ -954,73 +937,6 @@ def emit(event: dict) -> None:
         print(event["text"], flush=True)
 
 
-def interactive() -> int:
-    """Read keys: a bracketed paste is the prompt, and Enter sends it. A
-    prompt sent while a turn runs is lost."""
-    show = lambda text: (sys.stdout.write(text.replace("\n", "\r\n")), sys.stdout.flush())  # noqa: E731
-    messages, draft = start(), ""
-    fd = sys.stdin.fileno()
-    saved = termios.tcgetattr(fd)
-    tty.setraw(fd)
-    sys.stdout.write("\x1b[?2004h")  # Ask for bracketed paste.
-
-    running = threading.Event()  # Set while a turn runs.
-
-    def work(prompt: str) -> None:
-        try:
-            messages.append({"role": "user", "content": prompt})
-            show(turn(messages) + "\n> ")
-        except HTTPError as error:
-            show(f"provider error {error.code}: {error.body}\n> ")
-        except (URLError, ValueError) as error:
-            show(f"{says(error)}\n> ")
-        finally:
-            running.clear()
-        save(messages)
-
-    try:
-        show("fake ready\n> ")
-        ready = time.monotonic() + (3 if flag("--slow-input") else 0)
-        lost = pasting = typed = False
-        while True:
-            data = os.read(fd, 65536).decode(errors="replace")
-            if time.monotonic() < ready:
-                continue  # Still starting: input is lost.
-            rest = data
-            # A long paste comes in several reads; a line break in it is no Enter.
-            if pasting or "\x1b[200~" in data:
-                inside = data if pasting else data.split("\x1b[200~", 1)[1]
-                pasted, end, rest = inside.partition("\x1b[201~")
-                pasting = not end
-                draft += pasted.replace("\r", "\n")
-                show("[pasted text]" if flag("--collapse-paste") else pasted.replace("\r", "\n"))
-                if pasting:
-                    continue
-            typed = typed or bool(rest.rstrip("\r"))
-            if not rest.endswith("\r"):
-                draft += rest
-                continue
-            if flag("--paste-needs-typing") and not typed:
-                continue  # A paste alone is an attachment that Enter does not send.
-            prompt, draft, typed = draft + rest[:-1], "", False
-            if flag("--paste-limit"):
-                prompt = prompt[:16384]  # As a TUI with a fixed input buffer.
-            if prompt.strip() == "/quit":
-                return 0
-            if flag("--lose-first-prompt") and not lost:
-                lost = True
-                # Erases the prompt where it showed, and sends nothing.
-                sys.stdout.write("\x1b[1A\x1b[2K" * prompt.count("\n") + "\r\x1b[2K> ")
-                sys.stdout.flush()
-                continue
-            if running.is_set():
-                continue
-            running.set()
-            threading.Thread(target=work, args=(prompt,), daemon=True).start()
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-
-
 def unknown_option() -> str | None:
     """An option the fake does not have: every option it has is named in its
     source or its wire module's. The words after a value option are values,
@@ -1055,4 +971,4 @@ if __name__ == "__main__":
     if problem := broken_config():
         print(problem, file=sys.stderr)
         sys.exit(0 if flag("--config-exit-zero") else 2)
-    sys.exit(interactive() if flag("--tui") else headless())
+    sys.exit(headless())

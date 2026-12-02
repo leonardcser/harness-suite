@@ -37,6 +37,6 @@ a defective agent that it catches.
 Two controls run first. In the core, an agent whose plain prompt (`cli.answer`
 `unicode`) gives no verdict, or whose plain tool call (`tools.round-trip`
 `text`) does not pass, is left out of the results; the reason is in `run.json`
-under `excluded`. In other runs, a tool group (agent, frontend, API and tool
-source) whose plain tool call does not pass launches no other tool case: those
-cases are not measured.
+under `excluded`. In other runs, a tool group (agent, API and tool source) whose
+plain tool call does not pass launches no other tool case: those cases are not
+measured.

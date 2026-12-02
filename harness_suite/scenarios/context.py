@@ -195,7 +195,7 @@ class ResumeCompacted(Growing):
     description = (
         "The conversation grows past the window and the agent reduces it, as in"
         " `context.overflow`; then the user continues the session with a new"
-        " prompt, headless in a new process. The first request of the new turn"
+        " prompt, in a new process. The first request of the new turn"
         " should start from the reduced context, not from the whole history before"
         " it, which no longer fits the window. It must carry the old session: the"
         " user's fact or the agent's summary, else the agent started a new one."

@@ -49,10 +49,6 @@ tool = "bash"
 find = '(mcp__[\w-]*suite_fixture)\b[^\n]*Server ${server}\.'
 arguments = { command = "${route} - <<'SUITE_ARGUMENTS'\n${arguments_json}\nSUITE_ARGUMENTS", i = "Run the suite fixture" }
 
-# The interactive UI.
-[tui]
-args = ["--model", "suite/${model}", "--approval-mode", "yolo", "--no-extensions", "--no-skills", "--no-rules", "--no-lsp"]
-
 [native.shell]
 name = "bash"
 arguments = { command = "${command}", i = "Run the suite fixture" }

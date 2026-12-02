@@ -9,20 +9,10 @@ each check method turns that evidence into an outcome at its level (see
 
 import inspect
 
-from . import spec
 from .messages import Error, Reply
 from .provider import Exchange
 from .results import CheckInfo
 from .script import DONE, Launch, McpServer, Step
-
-
-class SpecFrontends:
-    """A scenario's frontends: those of the SPEC.md area that lists its checks.
-    The subject of a check decides where it runs, not what agents support."""
-
-    def __get__(self, obj, cls) -> tuple[str, ...]:
-        found = cls.checks()
-        return spec.frontends()[found[0][0].id] if found else ("headless",)
 
 
 class Scenario:
@@ -42,12 +32,10 @@ class Scenario:
     features: tuple[str, ...] = ()
     binds: tuple[str, ...] = ()  # The agent's own tools it calls, as `[native.KIND]`, like "read".
     apis: tuple[str, ...] | None = None
-    frontends = SpecFrontends()  # "headless", "tui" or both.
     per_harness = False  # Run on the agent's first API only.
     window = 200_000  # The advertised context window, in tokens.
     timeout = 60.0
     max_requests = 40
-    quiet = 5.0  # In the TUI, seconds without a request that end a turn.
     # Each launch's base URL has a path, `/launch/N`, as a gateway's has.
     prefixed = False
     # The provider's host resolves only through an HTTP proxy that the
@@ -58,9 +46,6 @@ class Scenario:
     # Some scenarios judge a missing fixture tool themselves. Otherwise its
     # absence blocks setup, including when tools/list came too late.
     tool_may_be_missing = False
-    # In the TUI, the agent may never take the prompt: a finding, not a case
-    # the suite could not run.
-    prompt_may_be_lost = False
     # The kinds of API rule (`apis.common.Rejection`) the script makes the
     # agent likely to break, such as "tool-name" for a long tool name. A
     # request that breaks one decides the case's graded checks
@@ -70,9 +55,8 @@ class Scenario:
     # prompt at once. Otherwise a pass or label needs a request.
     silent = False
 
-    def __init__(self, variant: str, api: str, source: str, recipe, frontend: str = "headless"):
+    def __init__(self, variant: str, api: str, source: str, recipe):
         self.variant, self.api, self.source, self.recipe = variant, api, source, recipe
-        self.frontend = frontend
 
     @classmethod
     def checks(cls) -> list[tuple[CheckInfo, str]]:
@@ -152,22 +136,10 @@ class Scenario:
         return model.aside(exchange.request)
 
     def fits(self) -> bool:
-        """Whether the case exists: its API, tool source and frontend can
-        carry what the scenario does, whatever the agent. Subclasses add
-        their own conditions. In the TUI, a launch that continues the session
-        is the next prompt in the same TUI, so it cannot switch the model, API
-        or settings, and the suite runs one TUI at a time."""
+        """Whether the case exists: its API and tool source can carry what the
+        scenario does, whatever the agent. Subclasses add their own conditions."""
         if self.apis and self.api not in self.apis:
             return False
         if self.uses_tools(self.variant) and self.source not in self.sources:
             return False
-        if not any(info.applies(self.variant, self.api) for info, _ in self.checks()):
-            return False
-        if self.frontend != "tui":
-            return True
-        launches = self.launches()
-        switched = any(
-            launch.resume and (launch.model, launch.api, launch.settings) != (before.model, before.api, before.settings)
-            for before, launch in zip(launches, launches[1:], strict=False)
-        )
-        return not switched
+        return any(info.applies(self.variant, self.api) for info, _ in self.checks())

@@ -73,7 +73,7 @@ class RequestEvidence(unittest.TestCase):
 class ToolEvidence(unittest.TestCase):
     def setUp(self):
         self.recipe = recipe.load(str(Path(__file__).with_name("fake.toml")))
-        self.run_evidence = Run("text", "chat", "native", "headless")
+        self.run_evidence = Run("text", "chat", "native")
         self.call = Call("call_1", "bash", "{}")
         self.run_evidence.served.append(Served(0, 1, [self.call], ["fixture"]))
 
@@ -130,7 +130,7 @@ class ToolEvidence(unittest.TestCase):
 
 class Deadline(unittest.TestCase):
     def judged(self, outcome, termination: str):
-        run = Run("default", "chat", "native", "headless")
+        run = Run("default", "chat", "native")
         run.launches.append(LaunchRecord(0, termination=termination))
         run.exchanges.append(SimpleNamespace(request=True, rejections=[]))
         scenario = SimpleNamespace(provokes=(), silent=False, judge=lambda _: outcome)
@@ -149,9 +149,7 @@ class Deadline(unittest.TestCase):
 
 class RunVerdict(unittest.TestCase):
     def test_mixed_coverage_does_not_count_as_a_full_pass(self):
-        row = dict(
-            level="required", harness="agent", check="example", variant="default", tools="none", frontend="headless"
-        )
+        row = dict(level="required", harness="agent", check="example", variant="default", tools="none")
         rows = [
             {**row, "api": "chat", "result": "pass", "summary": "pass"},
             {**row, "api": "responses", "result": "skip", "summary": "not measured"},
@@ -218,7 +216,6 @@ class RunVerdict(unittest.TestCase):
                 [RoundTrip, Framing],
                 apis=["chat"],
                 sources=["native"],
-                frontends=["headless"],
                 host=True,
             )
         self.assertEqual(launched.call_count, 1)

@@ -49,8 +49,7 @@ uv run python -m harness_suite run --harness path/to/mine.toml
 
 ## Docs
 
-- [Run the suite](docs/running.md): options, frontends, limits and saved
-  evidence
+- [Run the suite](docs/running.md): options, limits and saved evidence
 - [Add a harness](docs/recipes.md): the recipe format
 - [Reading the results](docs/results.md): gaps, fails, unsupported and not
   measured

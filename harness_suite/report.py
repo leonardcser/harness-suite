@@ -20,15 +20,13 @@ SHORT = {
     "mcp": "mcp",
     "native": "nat",
     "none": "",
-    "headless": "",
-    "tui": "tui",
 }
 # The worst result of a cell decides how it counts.
 ORDER = ("error", "fail", "gap", "skip", "unsupported", "pass", "label")
 
 
 def where(row: dict) -> str:
-    parts = (SHORT[row["api"]], SHORT[row["tools"]], SHORT[row["frontend"]])
+    parts = (SHORT[row["api"]], SHORT[row["tools"]])
     return "/".join(part for part in parts if part)
 
 
@@ -67,8 +65,6 @@ def render(rows: list[dict], width: int = 24) -> str:
             name = check if variant == "default" else f"{check}/{variant}"
             cells = [cell(table[(check, variant)][h]) if table[(check, variant)][h] else "-" for h in agents]
             lines.append(f"{name[:37]:<38}" + "".join(f"{c[: width - 1]:<{width}}" for c in cells))
-    if differ := frontends(rows):
-        lines += ["", differ]
     blocked = {
         (r["harness"], where(r), r["detail"]) for r in rows if r["result"] == "skip" and r["summary"] == "setup blocked"
     }
@@ -76,24 +72,6 @@ def render(rows: list[dict], width: int = 24) -> str:
         lines += ["", "Blocked setup:", *(f"  {agent} [{place}]: {detail}" for agent, place, detail in sorted(blocked))]
     lines += ["", totals(rows, agents)]
     return "\n".join(lines)
-
-
-def frontends(rows: list[dict]) -> str:
-    """Where an agent's TUI and headless runs of the same case disagree: the
-    cases where testing one frontend alone would mislead."""
-    pairs: dict = defaultdict(dict)
-    for row in rows:
-        if row["result"] != "skip":
-            pairs[(row["harness"], row["check"], row["variant"], row["api"], row["tools"])][row["frontend"]] = row
-    found = []
-    for (agent, check, variant, api, tools), by in sorted(pairs.items()):
-        headless, tui = by.get("headless"), by.get("tui")
-        if headless and tui and (headless["result"], headless["summary"]) != (tui["result"], tui["summary"]):
-            name = check if variant == "default" else f"{check}/{variant}"
-            place = "/".join(p for p in (SHORT[api], SHORT[tools]) if p)
-            said = [" ".join(row["summary"].split())[:60] for row in (headless, tui)]
-            found.append(f"  {agent:<14} {name} [{place}]: headless {said[0]}; tui {said[1]}")
-    return "\n".join(["Headless and TUI differ:", *found]) if found else ""
 
 
 def first(per: dict) -> dict:
@@ -212,7 +190,7 @@ def export(manifest: dict, rows: list[dict]) -> dict:
                 section["cases"] = [c for c in section["cases"] if c.get("check") in used]
             area["sections"] = [s for s in area["sections"] if s["cases"]]
         tree = [a for a in tree if a["sections"]]
-    keys = ("harness", "api", "tools", "frontend", "case", "check", "variant", "result", "summary", "detail")
+    keys = ("harness", "api", "tools", "case", "check", "variant", "result", "summary", "detail")
     return {
         "run": {
             k: manifest[k]

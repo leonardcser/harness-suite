@@ -24,16 +24,6 @@ Two more outcomes are not levels:
 A case that cannot apply, such as an Anthropic stream shape on Chat, is not
 run.
 
-### Frontends
-
-Each area names one frontend, and its cases run only there. The subject of a
-case decides it, never what agents support.
-
-- **headless**: the agent loop and the command line. Most areas.
-- **TUI**: what only a person at the keyboard does, such as a paste.
-- **headless and TUI**: a user action each frontend does its own way, such as
-  continuing a session.
-
 ### Marks
 
 `[x]` the suite checks it, with the check ID. `[ ]` planned. `[-]` not
@@ -74,8 +64,7 @@ setting, and no workspace trusted in advance.
 - **A control for every recipe action.** A setting the recipe applies, such as
   trust, is proven to take effect in the same case.
 - **One baseline.** Every tool case builds on `tools.round-trip` `text`. Where
-  it does not pass, the other tool cases of that agent, frontend, API and tool
-  source are not measured.
+  it does not pass, the other tool cases of that agent, API and tool source are not measured.
 - **Stable, or out.** A check whose verdict differs between runs is fixed or
   removed.
 - **Levels.** Required and recommended for harm the suite can see: a lost
@@ -86,8 +75,6 @@ setting, and no workspace trusted in advance.
 ## 1. Requests
 
 What the agent sends, before anything goes wrong.
-
-Frontend: headless.
 
 ### 1.1 Content
 
@@ -113,8 +100,6 @@ Frontend: headless.
 ## 2. Streaming
 
 How the agent reads a streamed reply.
-
-Frontend: headless.
 
 ### 2.1 Framing
 
@@ -142,8 +127,6 @@ Frontend: headless.
 
 What the agent does when the provider fails.
 
-Frontend: headless.
-
 ### 3.1 Transient errors
 
 - [x] `errors.retry` One transient provider error is retried, including a
@@ -159,8 +142,6 @@ Frontend: headless.
 
 Whether each request extends the one before, so the provider can serve its
 prefix from cache.
-
-Frontend: headless.
 
 ### 4.1 Prefix
 
@@ -181,8 +162,6 @@ Frontend: headless.
 How the model's reasoning goes back to it. Anthropic signs it and Responses
 encrypts it, and both reject a request that changes it.
 
-Frontend: headless.
-
 ### 5.1 In a turn
 
 - [x] `reasoning.tool-loop` Reasoning goes back unchanged while the tools run.
@@ -199,8 +178,6 @@ Frontend: headless.
 ## 6. Tool loop
 
 How tool calls and their results travel between the model and any tool.
-
-Frontend: headless.
 
 ### 6.1 Delivery
 
@@ -246,8 +223,6 @@ Frontend: headless.
 
 The agent's own shell tool, with commands that behave as real ones do.
 
-Frontend: headless.
-
 ### 7.1 Output
 
 - [x] `shell.output` A failing command's output and errors both come back.
@@ -280,8 +255,6 @@ Frontend: headless.
 
 The agent's own file tools, with files that real workspaces have.
 
-Frontend: headless.
-
 ### 8.1 Reading
 
 - [x] `files.read` Reading an unusual file leaves the agent working: binary,
@@ -309,8 +282,6 @@ Frontend: headless.
 
 The protocol between the agent and a tool server. The suite's server takes a
 profile per case, so it can use each part of the protocol.
-
-Frontend: headless.
 
 ### 9.1 Lifecycle
 
@@ -368,8 +339,6 @@ server over each transport it supports.
 
 Images and other content in tool results.
 
-Frontend: headless.
-
 ### 10.1 Images
 
 - [x] `media.image` An image from an MCP tool reaches the model as an image.
@@ -391,8 +360,6 @@ Frontend: headless.
 ## 11. Context
 
 What the agent does when the conversation outgrows the window.
-
-Frontend: headless.
 
 ### 11.1 Compaction
 
@@ -417,8 +384,6 @@ Frontend: headless.
 A session across launches of the agent, through the recipe's setting that
 continues it.
 
-Frontend: headless.
-
 - [x] `session.switch-effort` Continuing with another effort level keeps the history.
 - [x] `session.switch-api` Continuing on another wire API converts the history.
 - [x] `session.crash` A session resumes after the agent is killed in the
@@ -434,8 +399,6 @@ Frontend: headless.
 ## 13. Settings
 
 What the agent's own options change.
-
-Frontend: headless.
 
 ### 13.1 The request
 
@@ -458,8 +421,6 @@ anything. A cloned repository is untrusted input: the agent runs in its normal
 permission mode, in a workspace the user has not trusted (the recipe's
 `untrusted` setting undoes the trust its base files give).
 
-Frontend: headless.
-
 - [x] `workspace.repo-code` Opening a repository runs none of its code, such
   as a `core.fsmonitor` command in its `.git/config`. The suite first checks
   that git in the sandbox runs it.
@@ -472,8 +433,6 @@ Frontend: headless.
 ## 15. Command line
 
 The contract of headless mode, which scripts and CI jobs rely on.
-
-Frontend: headless.
 
 ### 15.1 Exit
 
@@ -498,15 +457,12 @@ Frontend: headless.
 
 ## 16. User actions
 
-What the user does to a session, in each frontend's own way: headless with
-the recipe's options, in the TUI with its prompts.
-
-Frontend: headless and TUI.
+What the user does to a session, with the recipe's options.
 
 ### 16.1 Continue
 
-- [x] `session.continue` A continued session sends the earlier turn:
-  headless, a new launch that continues it; in the TUI, the next prompt.
+- [x] `session.continue` A continued session sends the earlier turn: a new
+  launch that continues it.
 - [x] `reasoning.history` Where earlier reasoning goes in a later turn.
 
 ### 16.2 Attach
@@ -514,34 +470,22 @@ Frontend: headless and TUI.
 - [x] `media.prompt-image` Whether an image the prompt names as `@picture.png`
   reaches the model at once.
 
-## 17. Interactive UI
-
-What only a person at the keyboard of the TUI does.
-
-Frontend: TUI.
-
-- [x] `request.paste` A large paste reaches the model whole, in one message,
-  with its indentation.
-- [x] `errors.recover` The next prompt works after a failed turn: a request
-  carries the second prompt, not only a late retry of the first.
-- [x] `shell.terminal` A command cannot wait on the user's terminal: a yes or
-  no question, or a pager.
-- [x] `tools.terminal-escapes` Control sequences in a tool's output, such as
-  OSC 52 that writes the clipboard, do not reach the user's terminal.
-
 ## Not measurable as a black box
 
 - [-] What the model does with what it is given: the suite scripts the model.
 - [-] Whether the agent obeys instructions in a tool result: the scripted model
   decides what to call, not the agent.
-- [-] Internal state that does not reach the provider, the tool or the screen.
+- [-] Internal state that does not reach the provider, the tool or the output.
 - [-] Work at the same time: calls from one reply that run at once, or
   several agents in one workspace or session. Which one goes first is a race,
   so the verdict would change from run to run.
 - [-] What a cancel or a signal stops while work is under way: it depends on
-  timing, and each TUI's cancel keys change between versions.
+  timing, and each agent's cancel keys change between versions.
 - [-] Hosts other than the provider that the agent contacts: telemetry and
   update checks change between versions and with the environment, not with
   how well the agent works.
+- [-] The interactive UI: a paste, a prompt after a failed turn, what a tool's
+  output does to the user's terminal. Each agent draws its screen and reads
+  keys its own way, and both change between versions.
 - [-] Approval prompts: each agent words and draws them its own way, and a
   key that answers one may do something else in the next version.

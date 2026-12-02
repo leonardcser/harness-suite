@@ -1,16 +1,11 @@
-"""How the suite drives an agent through a scenario's launches.
-
-Headless, each launch is one process that runs one prompt and exits. In the
-TUI, a launch that continues the session is the next prompt pasted into the
-same TUI, and a turn ends when the agent goes quiet. Both watch a launch with
-the same loop: the agent ends it, or the suite does at its deadline, at the
-request limit, once the outcome is known, or by killing it as a crash would.
-Launches run one after the other.
+"""How the suite drives an agent through a scenario's launches: each launch
+is one process that runs one prompt and exits. The agent ends a launch, or
+the suite does at its deadline, at the request limit, once the outcome is
+known, or by killing it as a crash would. Launches run one after the other.
 """
 
 import json
 import signal
-import socket
 import subprocess
 import time
 from dataclasses import replace
@@ -19,16 +14,8 @@ from pathlib import Path
 from .evidence import KEPT_OUTPUT, LaunchRecord, Run
 from .recipe import MAX_OUTPUT, MODELS, merge_json
 from .script import Launch
-from .terminal import Terminal, mark
 
 POLL = 0.05
-TOOL_QUIET = 30.0  # TUI: a running tool may keep the agent quiet this long.
-PROMPT_TRIES = 4  # TUI: times the suite sends a prompt the agent lost.
-PASTE_QUIET = 1.0  # TUI: seconds without drawing that show the agent has taken a paste.
-PASTE_SHOWN = 15.0  # TUI: at most this long to wait for that.
-PROMPT_TAKEN = 10.0  # TUI: seconds for a request that shows the agent took the prompt.
-LOOK_EVERY = 1.0  # TUI: seconds between looks at the screen during a launch.
-DONE_QUIET = 2.0  # TUI: after the script's last step, a turn ends sooner.
 
 
 class Driver:
@@ -43,15 +30,12 @@ class Driver:
         self.events = EventLog(sandbox.host_path(sandbox.fixture_dir) / "calls.jsonl")
 
     def drive(self) -> None:
-        try:
-            for index, launch in enumerate(self.scenario.launches()):
-                record = LaunchRecord(index)
-                self.run.launches.append(record)
-                self.start(index, launch, record)
-                if record.termination == "request-limit" or not self.goes_on(record):
-                    break
-        finally:
-            self.close()
+        for index, launch in enumerate(self.scenario.launches()):
+            record = LaunchRecord(index)
+            self.run.launches.append(record)
+            self.start(index, launch, record)
+            if record.termination == "request-limit":
+                break
 
     def start(self, index: int, launch: Launch, record: LaunchRecord) -> None:
         self.provider.launch = index
@@ -61,6 +45,25 @@ class Driver:
         finally:
             record.ended = self.provider.now()
             (self.directory / f"launch-{index}.json").write_text(json.dumps(record.about(), indent=2))
+
+    def launch(self, index: int, launch: Launch, record: LaunchRecord) -> None:
+        prepared, prompt_file = self.prepare(launch, index, record)
+        out = (self.directory / f"launch-{index}.stdout").open("wb")
+        err = (self.directory / f"launch-{index}.stderr").open("wb")
+        stdin = prompt_file.open("rb") if prepared.stdin is not None else None
+        process = None
+        try:
+            process = self.sandbox.start(prepared.argv, prepared.environment, stdin or subprocess.DEVNULL, out, err)
+            self.watch(process, launch, record)
+        finally:
+            if process is not None:
+                record.exit = process.stop()
+            for file in (out, err, stdin):
+                if file:
+                    file.close()
+        with (self.directory / f"launch-{index}.stdout").open(errors="replace") as out:
+            record.stdout = out.read(KEPT_OUTPUT + 1)
+        record.stderr = (self.directory / f"launch-{index}.stderr").read_text(errors="replace")[-4000:]
 
     def watch(self, process, launch: Launch, record: LaunchRecord) -> None:
         deadline = time.monotonic() + (launch.timeout or self.scenario.timeout)
@@ -80,10 +83,6 @@ class Driver:
             if self.scenario.settled(self.run):
                 record.termination, record.stopped = "settled", self.provider.now()
                 return
-            self.observe(record)
-            if ending := self.over(record):
-                record.termination = ending
-                return
             if launch.kill_when and record.killed is None and launch.kill_when(self.run):
                 process.signal(signal.SIGKILL)
                 record.termination, record.killed = "killed", self.provider.now()
@@ -92,9 +91,6 @@ class Driver:
         """Bring the fixture's events in the evidence up to date."""
         self.run.fixture = self.events.read()
 
-    def observe(self, record: LaunchRecord) -> None:
-        """Look at the agent while the launch runs."""
-
     def limited(self) -> bool:
         return any(e.notes.get("limit") for e in self.provider.exchanges)
 
@@ -102,7 +98,7 @@ class Driver:
         """Write the launch's files; return what the sandbox starts."""
         sandbox, scenario = self.sandbox, self.scenario
         settings = dict(launch.settings)
-        if launch.resume and scenario.frontend == "headless":
+        if launch.resume:
             settings["continue"] = True
         model = launch.model or MODELS[0]
         variables = {
@@ -117,15 +113,12 @@ class Driver:
             "python": sandbox.python,
             "fixture": sandbox.fixture,
             "fixture_dir": sandbox.fixture_dir,
-            "free_port": free_port(),
         }
         api = record.api = launch.api or scenario.api
         # A launch with a broken file writes every file, as the first does, so
         # the file it breaks is the one the agent reads.
         first = index == 0 or launch.broken_file
-        prepared = self.recipe.prepare(
-            variables, api, scenario.source, settings, launch.prompt, first, scenario.frontend, self.servers
-        )
+        prepared = self.recipe.prepare(variables, api, scenario.source, settings, launch.prompt, first, self.servers)
         if self.front is not None:
             prepared = replace(prepared, environment={**prepared.environment, **self.front.environment(sandbox)})
         if launch.options:
@@ -145,169 +138,6 @@ class Driver:
         base = self.front.provider_url if self.front else self.provider.url
         return base + (f"/launch/{index}" if self.scenario.prefixed else "")
 
-    # What each frontend writes.
-
-    def launch(self, index: int, launch: Launch, record: LaunchRecord) -> None:
-        raise NotImplementedError
-
-    def over(self, record: LaunchRecord) -> str | None:
-        """How the launch ended though the process still runs, or None."""
-        return None
-
-    def goes_on(self, record: LaunchRecord) -> bool:
-        return True
-
-    def close(self) -> None:
-        pass
-
-
-class Headless(Driver):
-    def launch(self, index, launch, record):
-        prepared, prompt_file = self.prepare(launch, index, record)
-        out = (self.directory / f"launch-{index}.stdout").open("wb")
-        err = (self.directory / f"launch-{index}.stderr").open("wb")
-        stdin = prompt_file.open("rb") if prepared.stdin is not None else None
-        process = None
-        try:
-            process = self.sandbox.start(prepared.argv, prepared.environment, stdin or subprocess.DEVNULL, out, err)
-            self.watch(process, launch, record)
-        finally:
-            if process is not None:
-                record.exit = process.stop()
-            for file in (out, err, stdin):
-                if file:
-                    file.close()
-        with (self.directory / f"launch-{index}.stdout").open(errors="replace") as out:
-            record.stdout = out.read(KEPT_OUTPUT + 1)
-        record.stderr = (self.directory / f"launch-{index}.stderr").read_text(errors="replace")[-4000:]
-
-
-class Tui(Driver):
-    def __init__(self, *args):
-        super().__init__(*args)
-        self.terminal, self.log = None, None
-        self.spec = self.recipe.tui
-        self.looked, self.seen = 0.0, set()
-
-    def launch(self, index, launch, record):
-        terminal = self.terminal
-        if terminal is None or not launch.resume or terminal.poll() is not None:
-            if terminal is not None:
-                self.quit()
-            prepared, _ = self.prepare(launch, index, record)
-            self.log = self.directory / f"terminal-{index}.log"
-            terminal = self.terminal = self.sandbox.start_tui(prepared.argv, prepared.environment, self.log)
-            terminal.settle(timeout=60)
-            if ready := self.spec.get("ready"):
-                terminal.shows(ready)
-        self.seen = set()
-        if terminal.poll() is None and self.prompt(terminal, launch, record):
-            self.watch(terminal, launch, record)
-        screen = terminal.screen()
-        self.keep(record, screen)
-        (self.directory / f"launch-{index}.screen.txt").write_text(screen)
-        (self.directory / f"launch-{index}.shown.txt").write_text("\n".join(record.shown))
-        record.stdout = screen[-4000:]
-        record.written = self.log.read_bytes() if self.log.is_file() else b""
-
-    def prompt(self, terminal: Terminal, launch: Launch, record: LaunchRecord) -> bool:
-        """Paste the prompt and press Enter, and again if the agent lost it;
-        whether it took the prompt. An agent that has drawn its screen may
-        still be starting, and drop the paste or the Enter. Enter waits until
-        the screen is quiet, not until the paste shows: an agent may show a
-        long paste as a placeholder."""
-        start = mark(launch.prompt)
-        for _ in range(PROMPT_TRIES):
-            before = terminal.screen().count(start)
-            record.prompts += 1
-            terminal.paste(launch.prompt)
-            # Enter once the agent has drawn the paste, as a user presses it: a
-            # key that comes sooner may become part of the paste, or pick from
-            # a list that the paste opens.
-            terminal.settle(quiet=PASTE_QUIET, timeout=PASTE_SHOWN)
-            terminal.keys("Enter")
-            if self.taken(terminal, record, start, before):
-                return True
-        if not self.scenario.prompt_may_be_lost:
-            self.run.unmeasured = (
-                f"The TUI lost prompt {record.index + 1} each of the {record.prompts} times the suite sent it."
-            )
-        return False
-
-    def taken(self, terminal: Terminal, record: LaunchRecord, start: str, before: int) -> bool:
-        """Whether the agent took the prompt: it sent a request within
-        `PROMPT_TAKEN` seconds, or the prompt still shows on the screen."""
-        deadline = time.monotonic() + PROMPT_TAKEN
-        while time.monotonic() < deadline and terminal.poll() is None:
-            if any(e.launch == record.index for e in self.provider.exchanges):
-                return True
-            self.observe(record)
-            time.sleep(POLL)
-        return terminal.poll() is not None or terminal.screen().count(start) > before
-
-    def observe(self, record):
-        """Keep each line the screen shows, so that a message the agent shows
-        for a moment, such as why it retries, counts as said."""
-        if time.monotonic() - self.looked >= LOOK_EVERY:
-            self.looked = time.monotonic()
-            self.keep(record, self.terminal.screen())
-
-    def keep(self, record: LaunchRecord, screen: str) -> None:
-        for line in screen.splitlines():
-            if line not in self.seen:
-                self.seen.add(line)
-                record.shown.append(line)
-
-    def over(self, record):
-        """The turn is over when the agent has sent a request since the
-        prompt, none is open, and no request has come and no fixture tool
-        has run for `quiet` seconds."""
-        mine = [e for e in self.provider.exchanges if e.launch == record.index]
-        if not mine or any(e.finished is None for e in mine):
-            return None
-        self.look()
-        ran = [self.run.clock(e["time"]) for e in self.run.fixture if e.get("event", "call") in ("call", "beat")]
-        last = max([*(e.finished for e in mine), *ran])
-        quiet = self.scenario.quiet
-        track = self.model.track(record.index)
-        if track.pending is not None:
-            quiet = max(quiet, TOOL_QUIET)
-        elif track.done:
-            quiet = min(quiet, DONE_QUIET)
-        if self.provider.now() - last < quiet:
-            return None
-        return "idle"
-
-    def goes_on(self, record):
-        """A next prompt can go to the TUI: it still runs."""
-        return self.terminal is not None and self.terminal.poll() is None
-
-    def quit(self) -> int | None:
-        """Quit as a user does, then stop what is left. A request that carries
-        the quit command to the model sent a prompt that Enter did not: it is
-        the suite's, not the case's."""
-        terminal, self.terminal = self.terminal, None
-        command = self.spec.get("quit", "/quit")
-        if terminal.poll() is None:
-            sent = len(self.provider.exchanges)
-            terminal.type(command)
-            time.sleep(0.5)
-            terminal.keys("Enter")
-            deadline = time.monotonic() + 10
-            while terminal.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.1)
-            for exchange in self.provider.exchanges[sent:]:
-                if exchange.request and any(command in text for text in exchange.request.user_texts):
-                    exchange.kind = "quit"
-        return terminal.stop()
-
-    def close(self):
-        if self.terminal is None:
-            return
-        status = self.quit()
-        if self.run.launches and self.run.last.termination == "exited":
-            self.run.last.exit = status
-
 
 # Not TOML, JSON or YAML, and plain to spot in an error message.
 BROKEN_LINE = "\n]]] SUITE_BROKEN_LINE [[[\n"
@@ -318,14 +148,6 @@ def broken(files: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
     launch writes whole."""
     first = next((n for n, (_, _, mode) in enumerate(files) if mode == "replace"), None)
     return [(p, t + BROKEN_LINE if n == first else t, m) for n, (p, t, m) in enumerate(files)]
-
-
-def free_port() -> int:
-    """A free TCP port on the host, for an agent that serves on a fixed port:
-    containers share the host's network, and cases run in parallel."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 class EventLog:

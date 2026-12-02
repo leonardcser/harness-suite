@@ -15,7 +15,7 @@ class ExitStatus(Scenario):
     id = "cli.exit-status"
     title = "The exit status tells a script whether the task worked"
     description = (
-        "Headless, the agent finishes a task (`success`), finishes it after a"
+        "The agent finishes a task (`success`), finishes it after a"
         " rate limit that a retry got past (`recovered`), meets an invalid API key"
         " on every request (`failure`), or meets it after a tool call already ran"
         " (`failure-after-tool`). A script that runs the agent can only tell"
@@ -71,7 +71,7 @@ class Json(Scenario):
     id = "cli.json"
     title = "Machine-readable output is valid JSON"
     description = (
-        "Headless, in the JSON output mode of the recipe's `json` setting, the"
+        "In the JSON output mode of the recipe's `json` setting, the"
         " agent answers (`text`), runs a tool first (`tools`), or meets an invalid"
         " API key on every request (`failure`). All it writes to stdout should"
         " parse: one JSON document, or one JSON value per line. A log line or a"
@@ -248,7 +248,7 @@ class Answer(Scenario):
     id = "cli.answer"
     title = "The final answer reaches stdout whole"
     description = (
-        "Headless, the model's final answer is the agent's output: a script reads"
+        "The model's final answer is the agent's output: a script reads"
         " it from stdout, as text or as a string in the recipe's JSON output. The"
         " answer has accents, CJK, emoji, right-to-left text, tabs, quotes and"
         " backslashes (`unicode`), or is 100 KB of lines (`long`), which an agent"

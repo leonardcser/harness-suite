@@ -39,10 +39,6 @@ json = { mcpServers = { "${server}" = { type = "http", url = "${server_url}" } }
 path = "${home}/suite-mcp.json"
 json = { mcpServers = { "${server}" = { type = "sse", url = "${server_url}" } } }
 
-# The interactive UI.
-[tui]
-args = ["--model", "${model}", "--dangerously-skip-permissions"]
-
 [native.shell]
 name = "Bash"
 arguments = { command = "${command}" }

@@ -3,7 +3,7 @@
 python -m harness_suite list
 python -m harness_suite harnesses
 python -m harness_suite images [NAME ...]
-python -m harness_suite run [--harness NAME] [--check ID] [--api API] [--tools MODE] [--frontend NAME]
+python -m harness_suite run [--harness NAME] [--check ID] [--api API] [--tools MODE]
 python -m harness_suite report results/RUN [--details]
 python -m harness_suite export results/RUN [results/RERUN ...] OUTPUT.json
 """
@@ -40,7 +40,6 @@ def main() -> int:
     run.add_argument("--check", action="append", help="a check or scenario ID, an area like tools, or all; repeatable")
     run.add_argument("--api", action="append", choices=recipe.APIS)
     run.add_argument("--tools", action="append", choices=("mcp", "native"))
-    run.add_argument("--frontend", action="append", choices=("headless", "tui"))
     run.add_argument(
         "--host",
         action="store_true",
@@ -99,7 +98,7 @@ def main() -> int:
         names = args.harness or recipe.available()
         recipes = [recipe.load(name) for name in names]
         # With no filter, every agent runs the same core, for a comparison.
-        core = not (args.check or args.api or args.tools or args.frontend)
+        core = not (args.check or args.api or args.tools)
         scenarios = all_scenarios()
         if args.check and "all" not in args.check:
             scenarios = [s for selector in args.check for s in find(selector)]
@@ -121,7 +120,6 @@ def main() -> int:
             args.host,
             overrides,
             args.jobs,
-            args.frontend,
             core=core,
         )
         print(report.render(rows))

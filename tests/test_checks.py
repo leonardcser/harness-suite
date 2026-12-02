@@ -19,7 +19,6 @@ def fake(*defects: str) -> recipe.Recipe:
     data = copy.deepcopy(clean.data)
     data["command"] = [sys.executable, str(FAKE)]
     data["args"] += defects
-    data["tui"]["args"] += defects
     return recipe.Recipe(clean.path, data)
 
 
@@ -27,7 +26,6 @@ def results(
     check_id: str,
     variant: str,
     *defects: str,
-    frontend: str = "headless",
     source: str | None = None,
     api: str = "chat",
 ) -> dict[str, dict]:
@@ -37,7 +35,7 @@ def results(
     if source is None:
         source = ("native" if "native" in scenario.sources else "mcp") if scenario.uses_tools(variant) else "none"
     with tempfile.TemporaryDirectory() as folder:
-        case = scenario(variant, api, source, fake(*defects), frontend)
+        case = scenario(variant, api, source, fake(*defects))
         rows = engine.case(case, lambda: Host([]), Path(folder))
     return {row["check"]: row for row in rows}
 
@@ -48,7 +46,7 @@ def outcome(check_id: str, variant: str, *defects: str, check: str | None = None
 
 
 # The clean agent's summary of each of these checks, in every case of it, or
-# in the cases that `where` names by API, tools and frontend.
+# in the cases that `where` names by API and tools.
 SUMMARIES = [
     ("errors.final", "quota-later", "stopped after 2", {"api": ("chat", "responses")}),
     ("errors.final", "quota-later", "stopped at once", {"api": ("anthropic",)}),
@@ -81,7 +79,6 @@ SUMMARIES = [
     ("shell.exit-status", "default", "status shown"),
     ("shell.cd", "default", "reset to workspace"),
     ("shell.flood", "default", "16-64 KB, head+tail"),
-    ("shell.terminal", "prompt", "no terminal"),
     ("files.read", "large", "part"),
     ("files.read", "latin-1", "replaced"),
     *(("files.read", v, "no file content") for v in ("missing", "directory", "symlink-loop")),
@@ -114,7 +111,7 @@ CORE_DEFECTS = {
 
 class EveryCase(unittest.TestCase):
     """A harness needs only its recipe: every case of every scenario runs on
-    the clean fake agent, on each API, headless and in its TUI, in one run."""
+    the clean fake agent, on each API, in one run."""
 
     @classmethod
     def setUpClass(cls):
@@ -154,7 +151,7 @@ class EveryCase(unittest.TestCase):
                     if r["check"] == check and r["variant"] == variant and all(r[k] in v for k, v in where.items())
                 ]
                 self.assertTrue(rows, "no such case")
-                found = {f"{r['api']}/{r['tools']}/{r['frontend']}": r["summary"] for r in rows}
+                found = {f"{r['api']}/{r['tools']}": r["summary"] for r in rows}
                 self.assertEqual(set(found.values()), {summary}, found)
 
 
@@ -181,12 +178,7 @@ class CaseSelection(unittest.TestCase):
         planned = runner.plan([fake()], all_scenarios())
 
         def covered(cases):
-            return {
-                (info.id, c.variant, c.frontend)
-                for c in cases
-                for info, _ in c.checks()
-                if info.applies(c.variant, c.api)
-            }
+            return {(info.id, c.variant) for c in cases for info, _ in c.checks() if info.applies(c.variant, c.api)}
 
         selected = runner.representative_cases(planned)
         self.assertEqual(covered(selected), covered(planned))
@@ -201,32 +193,6 @@ class CaseSelection(unittest.TestCase):
         self.assertEqual(excluded, {})
         self.assertEqual({(c.id, c.variant) for c in cases}, {(k, v) for k, vs in runner.CORE.items() for v in vs})
         self.assertEqual(len({(c.api, c.source) for c in cases if c.uses_tools(c.variant)}), 1)
-
-
-class TuiAgent(unittest.TestCase):
-    """The same fake agent, driven through its TUI in a terminal."""
-
-    def test_prompt_lost_while_starting_or_shown_as_a_placeholder_is_sent(self):
-        for defect in ("--slow-input", "--lose-first-prompt", "--collapse-paste"):
-            with self.subTest(defect):
-                self.assertEqual(outcome("session.continue", "same-model", defect, frontend="tui")["result"], "pass")
-
-    def test_paste_cut_at_a_limit(self):
-        row = outcome("request.paste", "long", "--paste-limit", frontend="tui")
-        self.assertEqual((row["result"], row["summary"]), ("gap", "cut"), row)
-
-    def test_command_reads_the_agents_terminal(self):
-        row = outcome("shell.terminal", "prompt", "--share-terminal", frontend="tui")
-        self.assertEqual(row["summary"], "terminal open", row)
-
-    def test_paste_that_only_the_quit_command_sends(self):
-        rows = results("request.paste", "lines", "--paste-needs-typing", frontend="tui")
-        self.assertEqual((rows["request.paste"]["result"], rows["request.paste"]["summary"]), ("gap", "not sent"), rows)
-
-    def test_dropped_reasoning_is_rejected(self):
-        rows = results("reasoning.tool-loop", "shown", "--drop-reasoning", frontend="tui")
-        self.assertEqual(rows["reasoning.tool-loop"]["summary"], "rejected by the API", rows)
-        self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
 
 class EveryApi(unittest.TestCase):
@@ -322,10 +288,6 @@ class DefectiveAgent(unittest.TestCase):
         row = outcome("stream.azure-filter", "azure-filter", "--need-choices", check="stream.azure-filter", api="chat")
         self.assertEqual(row["result"], "gap", row)
 
-    def test_terminal_escapes_passed_on(self):
-        row = outcome("tools.terminal-escapes", "default", "--raw-results", frontend="tui")
-        self.assertEqual((row["result"], row["summary"]), ("gap", "passed on"), row)
-
     def test_exit_status_hidden(self):
         self.assertCaught("shell.exit-status", "default", "--hide-status", result="gap", summary="status hidden")
 
@@ -389,9 +351,6 @@ class DefectiveAgent(unittest.TestCase):
         self.assertCaught("mcp.ping", "default", "--mcp-mute", result="gap", summary="no answer")
         self.assertCaught("mcp.roots", "default", "--mcp-mute", summary="no answer")
         self.assertCaught("mcp.same-names", "default", "--mcp-flat-names", summary="wrong server")
-
-    def test_pager_on_a_terminal(self):
-        self.assertCaught("shell.terminal", "pager", "--pty", result="gap", summary="pager waited", frontend="tui")
 
     def test_write_without_folders(self):
         self.assertCaught("files.write", "new-folders", "--no-mkdir", result="gap", summary="not written")

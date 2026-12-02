@@ -27,7 +27,6 @@ uv run python -m harness_suite export results/RUN [results/RERUN] RUN.json
   filter runs those checks instead of the core.
 - `--api`: `chat`, `responses` or `anthropic`.
 - `--tools`: `mcp` or `native`.
-- `--frontend`: `headless` or `tui`.
 - `--jobs`: cases at once.
 
 The exit code is 0 for a measured run with no failures, 1 if a check fails or
@@ -38,8 +37,8 @@ failures. Ctrl-C stops every agent the run started.
 
 1. Run the core: `run --harness NAME`. It prints the grid and "Fix these first",
    in the spec's order.
-2. Run every check: `--check all`. Each check variant runs once per frontend, on
-   a configured API and the agent's own tools first.
+2. Run every check: `--check all`. Each check variant runs once, on a configured
+   API and the agent's own tools first.
 
 ## Own agent
 
@@ -69,4 +68,3 @@ fails, read how it handles the same case.
 - `provider/`: every request, header and reply, and `trace.jsonl`
 - `fixture-calls.jsonl`: every tool run and MCP message
 - `launch-N.*`: how the agent started, its output and exit
-- in the TUI: `terminal-N.log`, `launch-N.screen.txt`, `launch-N.shown.txt`

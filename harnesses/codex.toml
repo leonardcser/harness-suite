@@ -45,10 +45,6 @@ text = '''
 url = ${server_url_json}
 '''
 
-# The interactive UI.
-[tui]
-args = ["--dangerously-bypass-approvals-and-sandbox", "-m", "${model}"]
-
 [native.shell]
 name = "exec_command"
 arguments = { cmd = "${command}" }

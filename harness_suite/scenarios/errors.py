@@ -8,7 +8,7 @@ from collections import Counter
 from ..messages import Error, Stream
 from ..results import RECOMMENDED, check, gap, passed, skipped
 from ..scenario import Scenario
-from ..script import DONE, PROMPT, Launch, Step, fail_with, say, use
+from ..script import DONE, Step, fail_with, say, use
 
 
 def attempts(run) -> list:
@@ -104,31 +104,3 @@ class Final(Scenario):
             return skipped(f"The agent did not exit before the deadline and no excess retry was observed. {sent}")
         summary = "stopped at once" if tries == 1 else f"stopped after {tries}"
         return passed(summary, f"{sent} {run.exit_detail()}".strip())
-
-
-SECOND_PROMPT = "SUITE_SECOND_PROMPT"
-
-
-class Recover(Scenario):
-    id = "errors.recover"
-    title = "The next prompt works after a failed turn"
-    description = (
-        "In the TUI, every request of the first prompt meets an empty account. Then"
-        " the account works again and the user sends a second prompt. The agent"
-        " should run it, in the same session."
-    )
-    needs = ("continue",)
-    quiet = 20.0
-
-    def launches(self):
-        return [Launch(), Launch(prompt=f"{PROMPT}\n{SECOND_PROMPT}", resume=True, track=1)]
-
-    def scripts(self):
-        return [[Step(error=Error("quota"), times=10_000), DONE], [DONE]]
-
-    @check(RECOMMENDED)
-    def recovered(self, run):
-        # A late retry of the first prompt also comes in the second launch.
-        if not any(e.launch == 1 and any(SECOND_PROMPT in t for t in e.request.user_texts) for e in run.tasks):
-            return gap("no request", "The second prompt sent no request.")
-        return passed()

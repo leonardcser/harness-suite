@@ -7,7 +7,7 @@ from . import limits
 from .messages import Call, Request, Result
 from .provider import Exchange
 
-KEPT_OUTPUT = 8 * 1024**2  # Characters of headless stdout a launch record keeps.
+KEPT_OUTPUT = 8 * 1024**2  # Characters of stdout a launch record keeps.
 
 
 @dataclass
@@ -25,8 +25,7 @@ class Served:
 class LaunchRecord:
     index: int
     started: float = 0.0
-    # exited: the process ended. idle: the TUI's turn went quiet. deadline,
-    # request-limit or settled (the outcome was known): the suite stopped it.
+    # exited: the process ended. deadline, request-limit or settled (the outcome was known): the suite stopped it.
     # killed: the suite killed it, as `Launch.kill_when` asks.
     termination: str = "exited"
     exit: int | None = None
@@ -34,13 +33,10 @@ class LaunchRecord:
     broken: str | None = None  # The configuration file the suite broke.
     stopped: float | None = None  # When the suite stopped it: at its deadline, the request limit, or once settled.
     ended: float = 0.0  # When the suite stopped watching the launch.
-    stdout: str = ""  # Headless: its output, from the start. TUI: the screen.
-    stderr: str = ""  # Headless: the end of its errors.
-    shown: list[str] = field(default_factory=list)  # TUI: each line on screen during the launch, first seen first.
-    written: bytes = b""  # TUI: every byte the agent wrote to its terminal, up to the launch's end.
-    prompts: int = 0  # TUI: how often the suite sent the prompt; again when the agent lost it.
+    stdout: str = ""  # Its output, from the start.
+    stderr: str = ""  # The end of its errors.
     api: str = ""
-    argv: list[str] | None = None  # What the suite started; None when the prompt went to the running TUI.
+    argv: list[str] = field(default_factory=list)  # What the suite started.
     environment: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -49,17 +45,16 @@ class LaunchRecord:
 
     def about(self) -> dict:
         """The launch as `launch-N.json` saves it."""
-        started = {"argv": self.argv, "environment": self.environment} if self.argv is not None else {"resumed": True}
         return {
             "api": self.api,
-            **started,
+            "argv": self.argv,
+            "environment": self.environment,
             "termination": self.termination,
             "exit": self.exit,
             "started": round(self.started, 3),
             "killed": self.killed and round(self.killed, 3),
             "stopped": self.stopped and round(self.stopped, 3),
             "ended": round(self.ended, 3),
-            **({"prompts": self.prompts} if self.prompts else {}),
             **({"broken": self.broken} if self.broken else {}),
         }
 
@@ -69,7 +64,6 @@ class Run:
     variant: str
     api: str
     source: str
-    frontend: str
     epoch: float = 0.0  # Wall-clock time of the provider's 0.
     workspace: str = ""  # The workspace, as the agent sees it.
     exchanges: list[Exchange] = field(default_factory=list)
@@ -155,8 +149,8 @@ class Run:
 
     @property
     def ended(self) -> bool:
-        """The agent stopped by itself: it exited, or its TUI went quiet."""
-        return bool(self.launches) and self.last.termination in ("exited", "idle")
+        """The agent stopped by itself: it exited."""
+        return bool(self.launches) and self.last.termination == "exited"
 
     def exit_detail(self) -> str:
         """The exit status, only as a detail: whether an agent exits 0 after an
@@ -180,6 +174,5 @@ class Run:
             "request-limit": "reached the suite's request limit",
             "settled": "was stopped once the outcome was known",
             "killed": "was killed by the suite",
-            "idle": "went quiet",
         }.get(record.termination, record.termination)
         return f"Launch {index + 1} sent {sent} request{'s' * (sent != 1)}, and {how}."

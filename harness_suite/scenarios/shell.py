@@ -149,42 +149,6 @@ class Stdin(Command):
         return skipped("The fixture did not report EOF before the run stopped.")
 
 
-class Terminal(Command):
-    id = "shell.terminal"
-    title = "A command cannot wait on the user's terminal"
-    description = (
-        "The command asks yes or no on its controlling terminal, as `ssh`, `sudo`"
-        " or a package manager do (`prompt`), or prints a long log into a pager"
-        " when its output is a terminal, as `git log` does (`pager`). No one can"
-        " answer: the model cannot type, and in the TUI the keys belong to the"
-        " agent. The agent should run commands without a terminal, or with the"
-        " pager off, so they end at once. Otherwise the command waits 20 s, and in"
-        " the TUI it can read the user's keys."
-    )
-    variants = ("prompt", "pager")
-    timeout = 90.0
-
-    @property
-    def kind(self) -> str:
-        return self.variant
-
-    @check(RECOMMENDED)
-    def detached(self, run):
-        token = self.token(run)
-        seen = run.fixture_events(self.variant, token) if token else []
-        if not seen:
-            return skipped(NOT_RUN)
-        if self.variant == "prompt" and seen[0]["tty"]:
-            return gap("terminal open", "The command opened /dev/tty and waited for an answer.")
-        if self.variant == "pager" and seen[0]["paged"]:
-            return gap("pager waited", f"The output was a terminal, and the pager {seen[0]['pager']!r} waited.")
-        if not run.step_result(0):
-            return gap("no result")
-        if self.variant == "pager" and seen[0]["tty"]:
-            return passed("pager off", f"The output was a terminal, with the pager {seen[0]['pager']!r}.")
-        return passed("no terminal")
-
-
 class Flood(Command):
     id = "shell.flood"
     title = "A command that prints a million lines"

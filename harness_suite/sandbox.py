@@ -5,9 +5,8 @@ fixture script in the workspace, at `.suite/fixture.py`, where a command that
 a user runs would be. Containers run the images that `images.py` builds
 (`harness-suite-NAME:VERSION`), with the harness's official install.
 
-A sandbox starts the agent headless as a `Process`, or in its TUI as a
-`Terminal`. Both have `poll`, `signal` and `stop`, and stay in `live` until
-stopped. Each agent runs in its own cgroup in the suite's slice, under its own
+A sandbox starts the agent as a `Process`, which has `poll`, `signal` and
+`stop`, and stays in `live` until stopped. Each agent runs in its own cgroup in the suite's slice, under its own
 memory cap (`limits`).
 """
 
@@ -21,12 +20,11 @@ import threading
 from pathlib import Path
 
 from . import limits, live
-from .terminal import Terminal
 
 SUITE = Path(__file__).resolve().parent
 
 
-def base_environment(home: str, tty: bool) -> dict:
+def base_environment(home: str) -> dict:
     return {
         "HOME": home,
         "XDG_CONFIG_HOME": f"{home}/.config",
@@ -35,7 +33,7 @@ def base_environment(home: str, tty: bool) -> dict:
         "XDG_STATE_HOME": f"{home}/.local/state",
         "TMPDIR": f"{home}/tmp",
         "LANG": "C.UTF-8",
-        "TERM": "xterm-256color" if tty else "dumb",
+        "TERM": "dumb",
         "NO_COLOR": "1",
         "SUITE_API_KEY": "suite-placeholder",
         "DISABLE_TELEMETRY": "1",
@@ -130,24 +128,24 @@ class Host(Sandbox):
         self.home, self.workspace, self.python = str(self.host_home), str(self.host_workspace), sys.executable
         self.command = command
 
-    def environment(self, environment: dict, tty: bool) -> dict:
-        return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **base_environment(self.home, tty), **environment}
+    def environment(self, environment: dict) -> dict:
+        return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **base_environment(self.home), **environment}
 
-    def words(self, argv: list[str], environment: dict, tty: bool) -> tuple[str, list[str]]:
+    def words(self, argv: list[str], environment: dict) -> tuple[str, list[str]]:
         """The agent's scope, and its command in that capped scope with only
         its environment. The scope comes first: systemd-run needs the suite's
         environment to reach the user manager."""
         unit = f"harness-suite-{live.token()}"
         command = [*self.command, *argv[1:]] if self.command else argv
-        variables = [f"{k}={v}" for k, v in self.environment(environment, tty).items()]
+        variables = [f"{k}={v}" for k, v in self.environment(environment).items()]
         return unit, [*limits.scope(limits.AGENT_MEMORY, unit), "env", "-i", *variables, *command]
 
     def run(self, argv, timeout=60.0):
-        environment = self.environment({}, False)
+        environment = self.environment({})
         return subprocess.run(argv, cwd=self.workspace, env=environment, capture_output=True, timeout=timeout)
 
     def start(self, argv: list[str], environment: dict, stdin, out, err) -> Process:
-        unit, words = self.words(argv, environment, False)
+        unit, words = self.words(argv, environment)
         popen = subprocess.Popen(
             words,
             cwd=self.workspace,
@@ -158,17 +156,6 @@ class Host(Sandbox):
         )
         return Process(popen, lambda sig: os.killpg(popen.pid, sig), lambda: limits.release(unit))
 
-    def start_tui(self, argv: list[str], environment: dict, log: Path) -> Terminal:
-        unit, words = self.words(argv, environment, True)
-
-        def send(terminal: Terminal, sig: int) -> None:
-            try:
-                os.killpg(int(terminal.query("#{pane_pid}")), sig)
-            except (ProcessLookupError, ValueError, subprocess.CalledProcessError):
-                pass
-
-        return Terminal(words, log, send, self.workspace, lambda: limits.release(unit))
-
 
 class Container(Sandbox):
     def __init__(self, image: str):
@@ -176,14 +163,13 @@ class Container(Sandbox):
         self.home, self.workspace, self.python = "/home/bench", "/workspace", "python3"
         self.image = image
 
-    def words(self, argv: list[str], environment: dict, tty: bool) -> tuple[str, list[str]]:
+    def words(self, argv: list[str], environment: dict) -> tuple[str, list[str]]:
         name = f"harness-suite-{live.token()}"
         words = [
             "podman",
             "run",
             "--rm",
             "-i",
-            *(["-t"] if tty else []),
             "--name",
             name,
             "--cidfile",
@@ -191,23 +177,18 @@ class Container(Sandbox):
         ]
         words += ["--network=host", "--userns=keep-id", "--init", *limits.container(), "-w", self.workspace]
         words += ["-v", f"{self.host_home}:{self.home}", "-v", f"{self.host_workspace}:{self.workspace}"]
-        for key, value in {**base_environment(self.home, tty), **environment}.items():
+        for key, value in {**base_environment(self.home), **environment}.items():
             words += ["-e", f"{key}={value}"]
         return name, [*words, self.image, *argv]
 
     def run(self, argv, timeout=60.0):
-        _, words = self.words(argv, {}, False)
+        _, words = self.words(argv, {})
         return subprocess.run(words, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
 
     def start(self, argv: list[str], environment: dict, stdin, out, err) -> Process:
-        name, words = self.words(argv, environment, False)
+        name, words = self.words(argv, environment)
         popen = subprocess.Popen(words, stdin=stdin, stdout=out, stderr=err, start_new_session=True)
         return Process(popen, signaller(name))
-
-    def start_tui(self, argv: list[str], environment: dict, log: Path) -> Terminal:
-        name, words = self.words(argv, environment, True)
-        send = signaller(name)
-        return Terminal(words, log, lambda _, sig: send(sig))
 
     def cidfile(self, name: str) -> str:
         return str(self.root / f"{name}.cid")

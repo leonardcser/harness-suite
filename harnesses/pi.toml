@@ -52,10 +52,6 @@ json = { mcpServers = { "${server}" = { command = "${python}", args = ["${fixtur
 path = "${home}/.pi/agent/mcp.json"
 json = { mcpServers = { "${server}" = { url = "${server_url}", toolExposure = { suite_fixture = "direct" } } } }
 
-# The interactive UI.
-[tui]
-args = ["--provider", "suite", "--model", "${model}", "--offline", "--no-extensions", "--no-skills", "--no-prompt-templates"]
-
 [native.shell]
 name = "bash"
 arguments = { command = "${command}" }

@@ -109,8 +109,8 @@ class Session(Scenario):
         description=(
             "In the same session, the user sends a second prompt. Its first request"
             " should extend the last request of the first turn, so the whole earlier"
-            " conversation stays cached. Headless, the second turn is a new process"
-            " that resumes the session, so this also covers a restart."
+            " conversation stays cached. The second turn is a new process that"
+            " resumes the session, so this also covers a restart."
         ),
     )
     def turns(self, run):

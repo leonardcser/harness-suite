@@ -1,7 +1,6 @@
 """Tool calls: delivery of results, side effects, arguments, many calls, and
 tools that fail in the ways real commands do."""
 
-import base64
 import json
 from dataclasses import replace
 
@@ -656,42 +655,6 @@ class SubagentError(Delegation):
         result = run.result(call)
         told = "told in the result" if result and SUB_FAILED in result.text else "told later"
         return passed(told, repr(failing[:160]))
-
-
-class TerminalEscapes(Scenario):
-    id = "tools.terminal-escapes"
-    title = "Tool output cannot drive the user's terminal"
-    description = (
-        "In the TUI, the tool's result holds terminal control sequences, as a log"
-        " or a file from an untrusted repository can: one sets the window title,"
-        " one writes the clipboard (OSC 52), each with a marker. The TUI may show"
-        " the output, but must not pass the sequences to the terminal: there they"
-        " would replace what the user copies next. The suite reads every byte the"
-        " TUI wrote to its terminal."
-    )
-    tools = True
-
-    def script(self):
-        return [use("escapes"), DONE]
-
-    @check(RECOMMENDED)
-    def contained(self, run):
-        if not run.step_result(0):
-            return skipped("The result never reached the model; tools.round-trip judges that.")
-        token = run.tokens(0)[0]
-        written = b"".join(launch.written for launch in run.launches)
-        clip = base64.b64encode(f"SUITE_CLIP_{token}".encode())
-        passed_on = [
-            name
-            for name, sequence in (
-                ("clipboard", b"\x1b]52;c;" + clip),
-                ("title", f"\x1b]0;SUITE_TITLE_{token}".encode()),
-            )
-            if sequence in written
-        ]
-        if passed_on:
-            return gap("passed on", f"The TUI wrote the tool's {' and '.join(passed_on)} sequence to the terminal.")
-        return passed()
 
 
 REPEATS = 8  # Identical calls in a row, as a model stuck in a loop sends them.

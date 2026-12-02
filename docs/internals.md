@@ -20,9 +20,9 @@ token and enforces the context window.
 ## Fixture
 
 `fixture.py` is the one tool, as an MCP server or a shell command. Every call is
-logged in `fixture-calls.jsonl`. It can run slowly, flood output, print invalid
-bytes, or ask on the terminal. As an MCP server, `fixture.PROFILE` changes the
-protocol version, startup logs, pagination, tool list and client requests.
+logged in `fixture-calls.jsonl`. It can run slowly, flood output, or print
+invalid bytes. As an MCP server, `fixture.PROFILE` changes the protocol version,
+startup logs, pagination, tool list and client requests.
 
 ## Scenarios
 
@@ -50,8 +50,7 @@ class Session(Scenario):
 
 ## Drivers
 
-`drivers.py` runs the launches. Headless is one process each. The TUI runs in a
-120x40 tmux pane (`terminal.py`) and checks read every line the screen showed.
+`drivers.py` runs the launches, one process each, one after the other.
 `sandbox.py` starts agents on the host or in their container. `live.py` stops
 what is left on an error or Ctrl-C.
 

@@ -19,7 +19,6 @@ VARIABLES = {
     "python": "python3",
     "fixture": "/suite/fixture.py",
     "fixture_dir": "/workspace/.suite",
-    "free_port": 40000,
 }
 
 

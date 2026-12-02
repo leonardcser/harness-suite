@@ -47,10 +47,6 @@ json = { mcpServers = { "${server}" = { command = "${python}", args = ["${fixtur
 path = "${home}/.fx/mcp.json"
 json = { mcpServers = { "${server}" = { type = "http", url = "${server_url}" } } }
 
-# The interactive UI.
-[tui]
-args = ["--model", "${model}"]
-
 [native.shell]
 name = "shell"
 arguments = { action = "run", command = "${command}" }

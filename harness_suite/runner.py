@@ -40,28 +40,26 @@ def plan(
     scenarios: list[type[Scenario]],
     apis: list[str] | None = None,
     sources: list[str] | None = None,
-    frontends: list[str] | None = None,
 ) -> list[Scenario]:
-    """Every case to run, as a scenario of one variant, agent, API, tool
-    source and frontend: a case that does not `fit` is not one."""
+    """Every case to run, as a scenario of one variant, agent, API and tool
+    source: a case that does not `fit` is not one."""
     cases = []
     for recipe in recipes:
         for scenario in scenarios:
             chosen = [a for a in recipe.apis if not apis or a in apis]
             if scenario.per_harness:
                 chosen = chosen[:1]
-            for frontend in [f for f in scenario.frontends if not frontends or f in frontends]:
-                for api in chosen:
-                    for variant in scenario.variants:
-                        tools = (
-                            [s for s in scenario.sources if not sources or s in sources]
-                            if scenario.uses_tools(variant)
-                            else ["none"]
-                        )
-                        for source in tools:
-                            case = scenario(variant, api, source, recipe, frontend)
-                            if case.fits():
-                                cases.append(case)
+            for api in chosen:
+                for variant in scenario.variants:
+                    tools = (
+                        [s for s in scenario.sources if not sources or s in sources]
+                        if scenario.uses_tools(variant)
+                        else ["none"]
+                    )
+                    for source in tools:
+                        case = scenario(variant, api, source, recipe)
+                        if case.fits():
+                            cases.append(case)
     return cases
 
 
@@ -86,18 +84,12 @@ def core_cases(recipes: list[Recipe]) -> tuple[list[Scenario], dict[str, str]]:
 
 
 def representative_cases(cases: list[Scenario], apis=None, sources=None) -> list[Scenario]:
-    """Each check variant once per agent and frontend, on a configured route
+    """Each check variant once per agent, on a configured route
     and the agent's own tools first. An API or tool source the user asked
     for explicitly keeps all of its cases."""
     kept, seen = [], set()
     for case in sorted(cases, key=lambda c: (engine.requirement(c) is not None, c.source != "native")):
-        where = (
-            case.recipe.name,
-            case.frontend,
-            case.variant,
-            case.api if apis else None,
-            case.source if sources else None,
-        )
+        where = (case.recipe.name, case.variant, case.api if apis else None, case.source if sources else None)
         keys = {(*where, info.id) for info, _ in case.checks() if info.applies(case.variant, case.api)}
         if keys - seen:
             kept.append(case)
@@ -149,12 +141,12 @@ def is_case(case: Scenario, key: tuple[str, str]) -> bool:
     return (case.id, case.variant) == key
 
 
-def case_group(case: Scenario) -> tuple[str, str, str, str]:
-    return case.recipe.name, case.frontend, case.api, case.source
+def case_group(case: Scenario) -> tuple[str, str, str]:
+    return case.recipe.name, case.api, case.source
 
 
-def row_group(row: dict) -> tuple[str, str, str, str]:
-    return row["harness"], row["frontend"], row["api"], row["tools"]
+def row_group(row: dict) -> tuple[str, str, str]:
+    return row["harness"], row["api"], row["tools"]
 
 
 def baseline_rows(rows: list[dict]) -> list[dict]:
@@ -237,7 +229,6 @@ def run(
     host=False,
     commands=None,
     jobs=4,
-    frontends=None,
     *,
     core=False,
 ) -> list[dict]:
@@ -255,7 +246,7 @@ def run(
         excluded |= unroutable
         planned = cases
     else:
-        planned = plan(recipes, scenarios, apis, sources, frontends)
+        planned = plan(recipes, scenarios, apis, sources)
         cases = representative_cases(planned, apis, sources)
     tool_groups = {case_group(c) for c in cases if c.uses_tools(c.variant)}
     baselines = [c for c in planned if is_case(c, BASELINE) and case_group(c) in tool_groups]
@@ -321,7 +312,7 @@ def run(
 
 def gated(rows: list[dict]) -> list[dict]:
     """The rows, where a tool check's fail or gap becomes not measured if the
-    plain tool round trip of its harness, frontend, API and tool source did
+    plain tool round trip of its harness, API and tool source did
     not pass: the check would only repeat that failure. Runs that the suite
     combines need this; a run itself launches no such case."""
     baseline = {row_group(r): r for r in baseline_rows(rows)}
@@ -338,7 +329,7 @@ def gated(rows: list[dict]) -> list[dict]:
 
 
 def line(scenario: Scenario, rows: list[dict], done: int, total: int) -> str:
-    where = f"{scenario.recipe.name}/{scenario.frontend}/{scenario.api}/{scenario.source}"
+    where = f"{scenario.recipe.name}/{scenario.api}/{scenario.source}"
     shown = []
     for row in rows:
         if row["check"] == engine.VALID.id and row["result"] == "pass":
@@ -373,7 +364,7 @@ def combine(directories: list[Path]) -> tuple[dict, list[dict]]:
         manifest = {**found, "started": manifest.get("started", found["started"]), "harnesses": harnesses}
         fresh: dict[tuple, list[dict]] = {}
         for row in rows:
-            key = (row["harness"], row["frontend"], row["api"], row["tools"], row["case"])
+            key = (row["harness"], row["api"], row["tools"], row["case"])
             fresh.setdefault(key, []).append(row)
         cases |= fresh
     rows = [r for group in cases.values() for r in group]
@@ -400,4 +391,4 @@ def current(row: dict) -> bool:
             return False
     if (recipe := recipe_named(row["harness"])) is None:
         return True
-    return scenario(variant, row["api"], row["tools"], recipe, row["frontend"]).fits()
+    return scenario(variant, row["api"], row["tools"], recipe).fits()

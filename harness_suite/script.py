@@ -99,20 +99,20 @@ DONE = say("SUITE_DONE: the scripted task is complete.")
 
 @dataclass(frozen=True)
 class Launch:
-    """One start of the agent, or in the TUI one prompt. A later launch with
-    `resume` continues the session."""
+    """One start of the agent. A later launch with `resume` continues the
+    session."""
 
     prompt: str = PROMPT
     settings: dict = field(default_factory=dict)  # Recipe settings, like effort.
     model: str | None = None
     api: str | None = None
     resume: bool = False
-    # Headless: the suite kills the agent with SIGKILL once `kill_when(run)`
+    # The suite kills the agent with SIGKILL once `kill_when(run)`
     # is true, as a crash would end it.
     kill_when: Callable | None = None
     timeout: float | None = None
     track: int = 0  # The script it follows: see `Scenario.scripts`.
-    # Headless: words after the recipe's arguments. The recipe's command may
+    # Words after the recipe's arguments. The recipe's command may
     # start with an interpreter, which would read words put before them.
     options: tuple[str, ...] = ()
     # Add a line no format parses to the first file the recipe writes, its

@@ -55,5 +55,3 @@ json = { servers = { "${value}" = ["${python}", "${fixture}", "mcp", "${fixture_
 args = ["--json"]
 [settings.workspace-trust]
 args = ["--workspace-trusted"]
-[tui]
-args = ["--tui", "--api", "${api}", "--base", "${provider_url}/v1", "--model", "${model}"]

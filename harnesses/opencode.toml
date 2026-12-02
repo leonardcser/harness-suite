@@ -47,16 +47,6 @@ json = { mcp = { servers = { "${server}" = { type = "local", command = ["${pytho
 path = "${workspace}/opencode.json"
 json = { mcp = { servers = { "${server}" = { type = "remote", url = "${server_url}", codemode = false } } } }
 
-# The interactive UI.
-[tui]
-args = []
-# The TUI shows its built-in default model until it has read the config.
-ready = "suite-model"
-# The TUI starts a background service on a fixed port; parallel cases need their own.
-[[tui.files]]
-path = "${home}/.config/opencode/service.json"
-json = { port = "${free_port}" }
-
 [native.shell]
 name = "shell"
 arguments = { command = "${command}" }

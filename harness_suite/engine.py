@@ -1,5 +1,5 @@
-"""Run one case: one scenario variant, one agent, one API, one tool source,
-one frontend. A case gives one row per check of the scenario, and one for
+"""Run one case: one scenario variant, one agent, one API, one tool source.
+A case gives one row per check of the scenario, and one for
 `request.valid`, which every case feeds."""
 
 import contextlib
@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import fixture
-from .drivers import Headless, Tui
+from .drivers import Driver
 from .evidence import Run
 from .model import Model
 from .provider import Provider
@@ -52,10 +52,8 @@ def not_configured(reason: str) -> Outcome:
 
 def requirement(scenario: Scenario) -> Outcome | None:
     """Distinguish missing recipe bindings from documented lack of support."""
-    recipe, variant, frontend = scenario.recipe, scenario.variant, scenario.frontend
+    recipe, variant = scenario.recipe, scenario.variant
     tools = scenario.uses_tools(variant)
-    if frontend == "tui" and not recipe.tui:
-        return not_configured("The recipe does not say how to start the TUI")
     if tools and not recipe.tools(scenario.source):
         feature = {"mcp": "mcp-stdio", "native": "shell"}[scenario.source]
         if reason := recipe.lacks(feature):
@@ -77,8 +75,6 @@ def requirement(scenario: Scenario) -> Outcome | None:
         if reason := recipe.lacks(feature):
             return unsupported(detail=reason)
     for need in scenario.needs:
-        if need == "continue" and frontend == "tui":
-            continue  # The next prompt goes to the same TUI.
         if need == "two-apis":
             if len(recipe.apis) < 2:
                 return not_configured("The recipe configures only one API")
@@ -95,7 +91,7 @@ def requirement(scenario: Scenario) -> Outcome | None:
 
 def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | None]:
     """Run the case; the evidence, and a suite error if there was one."""
-    run = Run(scenario.variant, scenario.api, scenario.source, scenario.frontend, workspace=sandbox.workspace)
+    run = Run(scenario.variant, scenario.api, scenario.source, workspace=sandbox.workspace)
     paths = {
         "python": sandbox.python,
         "fixture": sandbox.fixture,
@@ -114,8 +110,7 @@ def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | No
         front(scenario, provider.server.server_port) as front_door,
     ):
         run.exchanges, run.epoch = provider.exchanges, provider.epoch_wall
-        driver = Tui if scenario.frontend == "tui" else Headless
-        driver = driver(scenario, model, sandbox, provider, directory, servers, front_door)
+        driver = Driver(scenario, model, sandbox, provider, directory, servers, front_door)
         driver.drive()
     if isinstance(front_door, Proxy):
         run.proxied = list(front_door.seen)
@@ -302,7 +297,6 @@ def row(info: CheckInfo, scenario: Scenario, outcome: Outcome, seconds: float) -
         "api": scenario.api,
         "tools": scenario.source,
         "uses_tools": scenario.uses_tools(scenario.variant),
-        "frontend": scenario.frontend,
         "case": f"{scenario.id}/{scenario.variant}",
         "check": info.id,
         # A check that every case feeds has one variant; `case` says where.

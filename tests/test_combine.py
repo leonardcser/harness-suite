@@ -9,7 +9,7 @@ from harness_suite import runner
 
 
 def row(case: str, check: str, variant: str, result: str) -> dict:
-    where = {"harness": "fake", "frontend": "headless", "api": "chat", "tools": "none"}
+    where = {"harness": "fake", "api": "chat", "tools": "none"}
     return {**where, "case": case, "check": check, "variant": variant, "result": result}
 
 
