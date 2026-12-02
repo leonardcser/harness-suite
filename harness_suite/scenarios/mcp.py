@@ -534,6 +534,10 @@ class Capability(Ask):
             return unsupported(detail=f"The agent does not declare the `{self.capability}` capability.")
         if answer is None:
             return failed("no answer", f"The agent declared {self.capability} but never answered.", absent=True)
+        if answer["answer"] != "result":
+            return failed(
+                "error", f"The agent declared {self.capability} but answered with an error: {answer['result'][:160]}"
+            )
         return answer
 
 
