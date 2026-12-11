@@ -132,7 +132,7 @@ class Model:
         # or a history the agent trimmed). With a new instruction, they are a
         # side request, such as a summary.
         results = {result.id for result in last.of(Result)}
-        if track.pending and any(answers(result, track.pending) for result in last.of(Result)):
+        if track.pending and any(answers(result, track.pending, request) for result in last.of(Result)):
             return True, "results of the pending calls"
         if results & self.issued and not last.text.strip():
             return True, "earlier results, no new text"
@@ -163,7 +163,7 @@ class Model:
         track = self.track(exchange.launch)
         pending = track.pending
         if pending and all(
-            request.result(call.id) or (token and any(marker(token) in result.text for result in request.results))
+            request.result_of(call) or (token and any(marker(token) in result.text for result in request.results))
             for call, token in itertools.zip_longest(pending.calls, pending.tokens, fillvalue="")
         ):
             track.pending = None
@@ -314,9 +314,10 @@ class Model:
         return Call(call_id, spec["tool"], json.dumps(arguments))
 
 
-def answers(result: Result, served: Served) -> bool:
-    """Whether a tool result answers a served call: by its ID, or, as for an
-    agent that renamed a repeated ID, by the marker the call's run printed."""
-    return any(result.id == call.id for call in served.calls) or any(
+def answers(result: Result, served: Served, request: Request) -> bool:
+    """Whether a tool result answers a served call: by its ID or one the agent
+    gave it, or, as for an agent that renamed a repeated ID, by the marker the
+    call's run printed."""
+    return any(result.id in request.sent_as(call) for call in served.calls) or any(
         marker(token) in result.text for token in served.tokens
     )

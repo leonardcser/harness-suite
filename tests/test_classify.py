@@ -12,10 +12,11 @@ from tests.test_checks import fake
 
 TOOLS = [{"type": "function", "function": {"name": "shell", "parameters": {"type": "object"}}}]
 PROMPT = {"role": "user", "content": f"{TASK}: do it"}
+OLDER = '{"command": "earlier"}'  # An earlier call: served calls differ in their tokens.
 
 
-def turn(call_id: str) -> list[dict]:
-    call = {"id": call_id, "type": "function", "function": {"name": "shell", "arguments": "{}"}}
+def turn(call_id: str, arguments: str = "{}") -> list[dict]:
+    call = {"id": call_id, "type": "function", "function": {"name": "shell", "arguments": arguments}}
     return [{"role": "assistant", "tool_calls": [call]}, {"role": "tool", "tool_call_id": call_id, "content": "ok"}]
 
 
@@ -34,10 +35,13 @@ class Classify(unittest.TestCase):
     def test_requests(self):
         cases = {
             "the user's prompt": (True, ()),
-            "results the model waits for": (True, (*turn("c1"), *turn("c2"))),
+            "results the model waits for": (True, (*turn("c1", OLDER), *turn("c2"))),
             "those results with a reminder": (True, (*turn("c2"), {"role": "user", "content": "<reminder>"})),
-            "older results alone, as a retry": (True, turn("c1")),
-            "older results with an instruction": (False, (*turn("c1"), {"role": "user", "content": "Describe it."})),
+            "older results alone, as a retry": (True, turn("c1", OLDER)),
+            "older results with an instruction": (
+                False,
+                (*turn("c1", OLDER), {"role": "user", "content": "Describe it."}),
+            ),
             "a summary request after results": (
                 False,
                 (*turn("c2"), {"role": "user", "content": "Stop and produce a handoff summary."}),
@@ -67,7 +71,8 @@ class Classify(unittest.TestCase):
                 False,
                 ({"role": "assistant", "content": "ok"}, {"role": "user", "content": "Name this chat."}),
             ),
-            "results the model never sent": (False, turn("c9")),
+            "results the model never sent": (False, turn("c9", '{"command": "ls"}')),
+            "results of the waited-for call under the agent's own ID": (True, turn("c7")),
             "a request to go on after the reply broke off": (
                 True,
                 (

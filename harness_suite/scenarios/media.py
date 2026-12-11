@@ -33,7 +33,7 @@ def media_after(run) -> list:
 def carrying(run, step: int):
     """The first request that holds every result of a step."""
     for served in (s for s in run.served if s.step == step and s.calls):
-        found = next((r for r in run.requests if all(r.result(c.id) for c in served.calls)), None)
+        found = next((r for r in run.requests if all(r.result_of(c) for c in served.calls)), None)
         if found:
             return found
     return None

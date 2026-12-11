@@ -135,6 +135,21 @@ class Request:
     def result(self, call_id: str) -> Result | None:
         return next((r for r in self.results if r.id == call_id), None)
 
+    def sent_as(self, call: Call) -> set[str]:
+        """The IDs a call has in this history: its own, and any the agent gave
+        it, found by the same tool and arguments. A stateless API allows new IDs
+        that the agent uses alike for the call and its result."""
+        arguments = call.args()
+        return {call.id} | {
+            sent.id
+            for sent in self.calls
+            if arguments is not None and (sent.name, sent.args()) == (call.name, arguments)
+        }
+
+    def result_of(self, call: Call) -> Result | None:
+        """The result of a call, under its own ID or one the agent gave it."""
+        return next((r for r in self.results if r.id in self.sent_as(call)), None)
+
     @property
     def user_texts(self) -> list[str]:
         """The text of each user message that has any (tool results do not)."""

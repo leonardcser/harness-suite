@@ -43,7 +43,7 @@ class RoundTrip(Scenario):
     title = "A streamed tool call gets its result back"
     description = (
         "The model streams one fixture call in fragments. Its result must come back"
-        " whole under the same call ID, and the fixture must run exactly once. The"
+        " whole, paired with its call, and the fixture must run exactly once. The"
         " `text` result is 4 KB, which no agent should clip. In `blank-text`, the"
         " call follows text of only new lines, which Anthropic rejects as a text"
         " block if the agent sends it back."

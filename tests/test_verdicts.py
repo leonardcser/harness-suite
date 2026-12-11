@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from harness_suite import engine, limits, recipe, report, runner
+from harness_suite.apis import chat
 from harness_suite.evidence import LaunchRecord, Run, Served
 from harness_suite.fixture import marker
 from harness_suite.messages import Call, Reply, Result, Text
@@ -82,12 +83,29 @@ class ToolEvidence(unittest.TestCase):
         result = Result("call_retry", (Text(f"{marker('fixture')}\nSUITE_END_fixture"),))
         retry = Call(result.id, "bash", "{}")
         run.served.append(Served(0, 2, [retry], ["fixture"]))
-        run.exchanges.append(Exchange(3, "chat", 0, SimpleNamespace(result={result.id: result}.get), "task"))
+        run.exchanges.append(
+            Exchange(3, "chat", 0, SimpleNamespace(result_of=lambda call: {result.id: result}.get(call.id)), "task")
+        )
         scenario = RoundTrip("text", "chat", "native", self.recipe)
         for count, verdict in ((0, "skip"), (1, "pass"), (2, "fail")):
             with self.subTest(count=count):
                 run.fixture = [{"event": "call", "arguments": {"token": "fixture"}}] * count
                 self.assertEqual(scenario.returned(run).result, verdict)
+
+    def test_a_result_under_an_id_the_agent_gave_its_call_counts(self):
+        run = self.run_evidence
+        run.launches.append(LaunchRecord(0, termination="exited"))
+        run.fixture = [{"event": "call", "arguments": {"token": "fixture"}}]
+        call = {"id": "agent_7", "type": "function", "function": {"name": "bash", "arguments": "{}"}}
+        output = f"{marker('fixture')}\nSUITE_END_fixture"
+        messages = [
+            {"role": "user", "content": PROMPT},
+            {"role": "assistant", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "agent_7", "content": output},
+        ]
+        request = chat.parse({"model": "suite-model", "messages": messages}, {}, {})
+        run.exchanges.append(Exchange(2, "chat", 0, request, "task"))
+        self.assertEqual(RoundTrip("text", "chat", "native", self.recipe).returned(run).result, "pass")
 
     def test_missing_result_needs_an_observed_exit_to_fail(self):
         run = self.run_evidence
@@ -106,8 +124,8 @@ class ToolEvidence(unittest.TestCase):
         self.assertEqual(overflow.finishes(run).result, "skip")
 
         result = Result(self.call.id, (Text(marker("fixture")),))
-        large = SimpleNamespace(result={result.id: result}.get, tokens=20_000, everything=FACT)
-        reduced = SimpleNamespace(result={}.get, tokens=15_000, everything=FACT)
+        large = SimpleNamespace(result_of=lambda call: {result.id: result}.get(call.id), tokens=20_000, everything=FACT)
+        reduced = SimpleNamespace(result_of=lambda call: None, tokens=15_000, everything=FACT)
         run.fixture.append({"event": "call", "arguments": {"token": "fixture"}})
         run.exchanges.append(Exchange(2, "chat", 0, large, "task"))
         self.assertEqual(overflow.finishes(run).result, "skip")  # No post-stimulus rejection or reduction.

@@ -96,7 +96,7 @@ class Growing(Scenario):
             for exchange in run.tasks:
                 if exchange.number <= step.exchange:
                     continue
-                result = exchange.request.result(step.calls[0].id)
+                result = exchange.request.result_of(step.calls[0])
                 if result and (marker(step.tokens[0]) in result.text or any(part.image for part in result.media)):
                     return exchange
         return None

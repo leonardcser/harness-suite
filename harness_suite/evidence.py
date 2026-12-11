@@ -120,7 +120,7 @@ class Run:
         `anywhere`, also in side requests and requests the provider refused."""
         requests = [e.request for e in self.exchanges if e.request] if anywhere else self.requests
         for request in requests:
-            if found := request.result(call.id):
+            if found := request.result_of(call):
                 return found
         return None
 
