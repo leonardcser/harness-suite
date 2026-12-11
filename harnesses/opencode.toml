@@ -1,6 +1,6 @@
 name = "opencode"
 repo = "https://github.com/anomalyco/opencode"
-version = "2.4.1"
+version = "2.5.1"
 command = ["opencode"]
 instructions = ["AGENTS.md"]  # What the agent reads from the workspace.
 input = "stdin"

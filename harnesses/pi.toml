@@ -1,6 +1,6 @@
 name = "pi"
 repo = "https://github.com/earendil-works/pi"
-version = "1.6.0"
+version = "1.9.1"
 command = ["pi"]
 instructions = ["AGENTS.md"]  # What the agent reads from the workspace.
 input = "stdin"

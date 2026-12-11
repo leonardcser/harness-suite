@@ -1,6 +1,6 @@
 name = "smelt"
 repo = "https://github.com/leonardcser/smelt"
-version = "0.8.1"
+version = "0.10.0"
 command = ["smelt"]
 instructions = ["AGENTS.md"]  # What the agent reads from the workspace.
 args = ["--headless", "--config", "${home}/.config/smelt/init.lua", "--model", "suite/${model}", "--mode", "yolo", "--prompt-file", "${prompt_file}"]
@@ -26,7 +26,7 @@ local function model(name)
   return { name = name, context_window = ${context_window}, max_tokens = ${max_output_tokens}, supports_reasoning = true, input_modalities = { "text", "image", "pdf" } }
 end
 smelt.provider.register("suite", { type = ${provider_type_json}, api_base = ${api_base_json}, api_key_env = "SUITE_API_KEY", models = { model(${model_json}), model(${model_b_json}) } })
-smelt.defaults.set({ model = "suite/" .. ${model_json}, mode = "yolo" })
+smelt.settings.defaults = { model = "suite/" .. ${model_json}, mode = "yolo" }
 smelt.settings.autoupgrade = "off"
 '''
 
@@ -59,7 +59,7 @@ args = ["--reasoning-effort", "${value}"]
 # Replaces smelt's own system prompt.
 # Its normal mode, which asks before it acts.
 [settings.normal-mode]
-base_args = ["--headless", "--config", "${home}/.config/smelt/init.lua", "--model", "suite/${model}", "--mode", "normal", "--prompt-file", "${prompt_file}"]
+base_args = ["--headless", "--config", "${home}/.config/smelt/init.lua", "--model", "suite/${model}", "--mode", "read", "--prompt-file", "${prompt_file}"]
 [settings.system-prompt]
 args = ["--system-prompt", "${value}"]
 

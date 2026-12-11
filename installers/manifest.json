@@ -7,72 +7,72 @@
         "url": "https://claude.ai/install.sh"
       }
     },
-    "version": "2.1.325"
+    "version": "2.1.341"
   },
   "codex": {
     "files": {
       "codex.sh": {
-        "bytes": 43352,
-        "sha256": "b698d8eb50c0fbe0214ea57b5bf2af439054108404c6d2b872989db02f4bd574",
+        "bytes": 45052,
+        "sha256": "a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d",
         "url": "https://chatgpt.com/codex/install.sh"
       }
     },
-    "version": "0.169.0"
+    "version": "0.177.1"
   },
   "fx": {
     "files": {
       "fx.sh": {
-        "bytes": 4468,
-        "sha256": "254c2d4410678aa28acb17941f5447b34b312f829893d4261bb4d713508f924f",
+        "bytes": 8795,
+        "sha256": "b2336835ef91fe123b43a54480406e9b34d389c2071961a6d539437099ebe966",
         "url": "https://fx.sh/setup.sh"
       }
     },
-    "version": "0.0.17"
+    "version": "0.0.20"
   },
   "omp": {
     "files": {
       "omp.sh": {
-        "bytes": 15790,
-        "sha256": "9d8aea7105ab30b46f048c3ba9216ae9f92375491b883e510059069dbf968a5f",
+        "bytes": 28315,
+        "sha256": "fc53d509a7b3a937c249646c62f2aa17d9e80f4bd8c3ca941e317c7a784b4623",
         "url": "https://omp.sh/install"
       }
     },
-    "version": "18.20.2"
+    "version": "19.5.0"
   },
   "opencode": {
     "files": {
       "opencode.sh": {
-        "bytes": 16804,
-        "sha256": "b60226508704fc97d7b9d12ae6d4a6f819dfe02b22c190a0425c14ef632b056b",
+        "bytes": 18469,
+        "sha256": "d29b6c2dd5b05c554f9fdf30641f94f5ecdd595ceaafa91b74fa5b352800004a",
         "url": "https://opencode.ai/v2/install"
       }
     },
-    "version": "2.3.0"
+    "version": "2.5.1"
   },
   "pi": {
     "files": {
       "pi.sh": {
-        "bytes": 56130,
-        "sha256": "ff4ed7b1ea1c058f33249a44093863b50cf95224ab4ff654e722fcbbbdaa31df",
+        "bytes": 59465,
+        "sha256": "002b54681059b7e0b0d6581d96bfe6502128ba84835d7fc3bfa2a8b63088a137",
         "url": "https://pi.dev/install.sh"
       },
-      "pi/1.5.2/package-lock.json": {
-        "bytes": 52064,
-        "sha256": "57e3b475e52f630cf903f73b0d2a02c405875af61ce4a845f481dcc798f58005",
-        "url": "https://pi.dev/api/installer/releases/1.5.2/package-lock.json"
+      "pi/1.9.1/package-lock.json": {
+        "bytes": 52229,
+        "sha256": "0313595e5e2c9fb490f1b2aeb2612e33c46070d2e83f9cec95d74428f397ded8",
+        "url": "https://pi.dev/api/installer/releases/1.9.1/package-lock.json"
       },
-      "pi/1.5.2/package.json": {
+      "pi/1.9.1/package.json": {
         "bytes": 317,
-        "sha256": "6c433244d03aa280f1aa298035ba59f54afd0c486566771ef83cc5aef318c4cc",
-        "url": "https://pi.dev/api/installer/releases/1.5.2/package.json"
+        "sha256": "addb6e39eb3b0abd9097dbff178fe59a3391506f1d43e99acb0943f872419c56",
+        "url": "https://pi.dev/api/installer/releases/1.9.1/package.json"
       },
       "pi/latest": {
         "bytes": 3223,
-        "sha256": "f2c2882f0fa5a409d4be2e3194abff6fd11a48b0f344bd1673b1e08f49464f0e",
-        "url": "https://pi.dev/api/installer/releases/1.5.2"
+        "sha256": "24292f7522ef65d1537b6efc14ebf9e4827067d46efe417d24316851452228c5",
+        "url": "https://pi.dev/api/installer/releases/1.9.1"
       }
     },
-    "version": "1.5.2"
+    "version": "1.9.1"
   },
   "smelt": {
     "files": {
@@ -82,6 +82,6 @@
         "url": "https://smeltagent.dev/install.sh"
       }
     },
-    "version": "0.8.0"
+    "version": "0.10.0"
   }
 }

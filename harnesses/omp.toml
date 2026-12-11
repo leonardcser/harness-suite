@@ -1,6 +1,6 @@
 name = "omp"
 repo = "https://github.com/can1357/oh-my-pi"
-version = "19.1.1"
+version = "19.5.0"
 command = ["omp"]
 instructions = ["AGENTS.md"]  # What the agent reads from the workspace.
 input = "stdin"

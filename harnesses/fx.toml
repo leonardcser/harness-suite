@@ -1,6 +1,6 @@
 name = "fx"
 repo = "https://github.com/vercel-labs/fx"
-version = "0.0.17"
+version = "0.0.20"
 command = ["fx"]
 instructions = ["AGENTS.md"]  # What the agent reads from the workspace.
 input = "stdin"

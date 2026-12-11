@@ -1,7 +1,7 @@
 name = "codex"
 repo = "https://github.com/openai/codex"
 tag_prefix = "rust-v"  # Before the version in a release tag.
-version = "0.172.0"
+version = "0.177.1"
 command = ["codex"]
 instructions = ["AGENTS.md"]  # What the agent reads from the workspace.
 input = "stdin"
