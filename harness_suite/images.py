@@ -114,10 +114,24 @@ def build(tag: str, dockerfile: str) -> None:
         )
 
 
+def image_id(tag: str) -> str | None:
+    found = subprocess.run(["podman", "image", "inspect", "--format", "{{.Id}}", tag], capture_output=True, text=True)
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+def discard(before: dict[str, str | None]) -> None:
+    """Remove each image a tag named in `before` and no longer names,
+    children before parents. One still in use stays."""
+    for tag, old in reversed(before.items()):
+        if old and old != image_id(tag):
+            subprocess.run(["podman", "rmi", old], capture_output=True)
+
+
 def prepare(recipes: list[Recipe]) -> None:
     """Build the image of each recipe, and check that it runs the recipe's
-    version."""
+    version. The images the builds replace go."""
     installers = Installers(recipes)
+    before = {tag: image_id(tag) for tag in [BASE, *(r.image for r in recipes)]}
     try:
         build(BASE, BASE_DOCKERFILE)
         for r in recipes:
@@ -133,3 +147,4 @@ def prepare(recipes: list[Recipe]) -> None:
             print(f"Built {r.image}", flush=True)
     finally:
         installers.close()
+        discard(before)
