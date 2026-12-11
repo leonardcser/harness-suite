@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import engine, limits, live
 from .recipe import ROOT, Recipe
-from .sandbox import Container, Host, image_exists
+from .sandbox import Container, Host, image_exists, warm
 from .scenario import Scenario
 from .scenarios import all_scenarios
 
@@ -133,7 +133,8 @@ def sandboxes(recipes: list[Recipe], host: bool, commands: dict) -> dict:
             command = commands.get(recipe.name, [])
             found[recipe.name] = (lambda command=command: Host(command)), "host"
         elif image_exists(recipe.image):
-            found[recipe.name] = (lambda image=recipe.image: Container(image)), recipe.image
+            reason = warm(recipe.image)
+            found[recipe.name] = reason or (lambda image=recipe.image: Container(image)), recipe.image
         else:
             reason = (
                 f"No image {recipe.image}: build it with `python -m harness_suite images {recipe.name}`,"

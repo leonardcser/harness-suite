@@ -208,6 +208,22 @@ def image_exists(image: str) -> bool:
     return subprocess.run(["podman", "image", "exists", image], capture_output=True).returncode == 0
 
 
+def warm(image: str) -> str | None:
+    """Start the image once, alone; the reason it cannot start, if any. Its
+    first start as the agent's user copies its layers under podman's storage
+    lock, which parallel first starts would wait on past their deadlines."""
+    container = Container(image)
+    try:
+        started = container.run(["true"], timeout=600)
+    except subprocess.TimeoutExpired:
+        return f"The image {image} did not start within 600 seconds."
+    finally:
+        container.close()
+    if started.returncode:
+        return f"The image {image} did not start: {started.stderr.decode(errors='replace').strip()}"
+    return None
+
+
 def replace_atomically(path: Path, text: str) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     temporary.write_text(text)
