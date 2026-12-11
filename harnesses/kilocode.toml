@@ -1,0 +1,43 @@
+name = "kilocode"
+title = "Kilo Code CLI"
+repo = "https://github.com/Kilo-Org/kilocode"
+version = "7.8.40"
+command = ["kilo"]
+instructions = ["AGENTS.md"]
+input = "argv"
+args = ["run", "--auto", "--model", "suite/${model}"]
+
+[install]
+command = ["apt-get update && apt-get install -y --no-install-recommends nodejs npm && rm -rf /var/lib/apt/lists/*", "npm install --no-audit --no-fund -g @kilocode/cli@${version} && npm cache clean --force"]
+
+[apis.chat]
+
+[environment]
+KILO_CONFIG = "${home}/kilo.json"
+OPENCODE_CONFIG = "${home}/kilo.json"
+OPENCODE_DISABLE_AUTOUPDATE = "1"
+OPENCODE_DISABLE_MODELS_FETCH = "1"
+
+[[files]]
+path = "${home}/kilo.json"
+json.model = "suite/${model}"
+json.enabled_providers = ["suite"]
+[files.json.provider.suite]
+npm = "@ai-sdk/openai-compatible"
+name = "Suite"
+options = { baseURL = "${provider_url}/v1", apiKey = "suite-placeholder" }
+models = { "${model}" = { name = "${model}", tool_call = true, limit = { context = "${context_window}", output = "${max_output_tokens}" } } }
+
+[[mcp.stdio.files]]
+path = "${home}/kilo.json"
+json = { mcp = { "${server}" = { type = "local", command = ["${python}", "${fixture}", "mcp", "${fixture_dir}", "${server}"] } } }
+
+[native.shell]
+name = "bash"
+arguments = { command = "${command}" }
+
+[settings.json]
+args = ["--format", "json"]
+
+[settings.continue]
+args = ["--continue"]

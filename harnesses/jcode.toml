@@ -1,0 +1,45 @@
+name = "jcode"
+repo = "https://github.com/1jehuang/jcode"
+version = "1.6.0"
+command = ["jcode"]
+instructions = ["AGENTS.md"]
+input = "argv"
+args = ["--provider-profile", "suite", "--model", "${model}", "run"]
+
+[install]
+command = '''
+arch=$$(uname -m); \
+case "$$arch" in x86_64|aarch64) ;; *) exit 1 ;; esac; \
+mkdir -p /opt/jcode && \
+curl -fsSL https://github.com/1jehuang/jcode/releases/download/v${version}/jcode-linux-$$arch.tar.gz | \
+tar -xz -C /opt/jcode && \
+printf '#!/bin/sh\nexec /opt/jcode/jcode-linux-%s "$${@}"\n' "$$arch" > /usr/local/bin/jcode && chmod 755 /usr/local/bin/jcode
+'''
+
+[apis.chat]
+
+[environment]
+SUITE_API_KEY = "suite-placeholder"
+JCODE_NO_TELEMETRY = "1"
+
+[[files]]
+path = "${home}/.jcode/config.toml"
+text = '''
+[providers.suite]
+type = "openai-compatible"
+base_url = "${provider_url}/v1"
+auth = "bearer"
+api_key_env = "SUITE_API_KEY"
+default_model = "${model}"
+requires_api_key = true
+
+[[providers.suite.models]]
+id = "${model}"
+'''
+
+[native.shell]
+name = "bash"
+arguments = { command = "${command}", intent = "Run the suite fixture" }
+
+[settings.json]
+args = ["--json"]

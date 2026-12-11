@@ -1,0 +1,45 @@
+name = "qwen-code"
+title = "Qwen Code"
+repo = "https://github.com/QwenLM/qwen-code"
+version = "0.29.9"
+command = ["qwen"]
+instructions = ["QWEN.md"]
+input = "stdin"
+args = ["--yolo", "--model", "${model}"]
+
+[install]
+command = ["apt-get update && apt-get install -y --no-install-recommends nodejs npm && rm -rf /var/lib/apt/lists/*", "npm install --no-audit --no-fund -g @qwen-code/qwen-code@${version} && npm cache clean --force"]
+
+[apis.chat]
+
+[environment]
+OPENAI_API_KEY = "suite-placeholder"
+OPENAI_BASE_URL = "${provider_url}/v1"
+OPENAI_MODEL = "${model}"
+
+[[files]]
+path = "${home}/.qwen/settings.json"
+json = { security = { auth = { selectedType = "openai" } }, privacy = { usageStatisticsEnabled = false } }
+
+# Qwen Code defers MCP tools: the model reviews one with tool_search, then
+# calls it through tool_call by the name the review returns.
+[[mcp.bootstrap]]
+name = "tool_search"
+arguments = { query = "select:mcp__${server}__suite_fixture" }
+[mcp.route]
+tool = "tool_call"
+find = '"name":\s*"(mcp__${server}__suite_fixture)"'
+arguments = { name = "${route}", arguments = "${arguments}" }
+[[mcp.stdio.files]]
+path = "${home}/.qwen/settings.json"
+json = { mcpServers = { "${server}" = { command = "${python}", args = ["${fixture}", "mcp", "${fixture_dir}", "${server}"] } } }
+
+[native.shell]
+name = "run_shell_command"
+arguments = { command = "${command}" }
+
+[settings.json]
+args = ["--output-format", "json"]
+
+[settings.continue]
+args = ["--continue"]

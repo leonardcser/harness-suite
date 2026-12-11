@@ -1,0 +1,39 @@
+name = "antigravity-cli"
+title = "Antigravity CLI"
+repo = "https://github.com/google-antigravity/antigravity-cli"
+version = "1.5.29"
+tag_prefix = ""
+command = ["agy"]
+input = "argv"
+args = ["--model", "${model}", "--dangerously-skip-permissions", "--print"]
+
+[install]
+command = '''
+case "$$(uname -m)" in \
+  x86_64) arch=x64; sha=617ab53be8c77ad6c496ca9d3d108f569612b82785d639c69c45b0075b263555 ;; \
+  aarch64) arch=arm64; sha=b9669b72775e0fe604ae71389b2b4fd34bf4a0dc8ed4edae7806349a677a6a20 ;; \
+  *) exit 1 ;; \
+esac && \
+curl -fsSL "https://github.com/google-antigravity/antigravity-cli/releases/download/${version}/agy_cli_linux_$$arch.tar.gz" -o /tmp/agy.tar.gz && \
+printf '%s  /tmp/agy.tar.gz\n' "$$sha" | sha256sum -c - && \
+tar -xOzf /tmp/agy.tar.gz antigravity > /usr/local/bin/agy && \
+chmod 755 /usr/local/bin/agy && rm /tmp/agy.tar.gz
+'''
+
+[apis.chat]
+
+[environment]
+AGY_LLM_GATEWAY_URL = "${provider_url}"
+AGY_LLM_GATEWAY_WIRE_PROTOCOL = "openai"
+AGY_LLM_GATEWAY_API_KEY = "suite-placeholder"
+AGY_LLM_GATEWAY_MODELS = "${model},${model_b}"
+
+[native.shell]
+name = "run_command"
+arguments = { CommandLine = "${command}", toolSummary = "Run suite fixture", WaitMsBeforeAsync = 10000 }
+
+[settings.json]
+args = ["--output-format", "json"]
+
+[settings.continue]
+args = ["--continue"]

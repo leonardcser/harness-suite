@@ -29,6 +29,16 @@
     },
     "version": "0.0.20"
   },
+  "kimi-code": {
+    "files": {
+      "kimi-code.sh": {
+        "bytes": 19407,
+        "sha256": "270a86f2d2304529b6d8a3783fca9534874ebaeecb6cfcc1aebcdb6ce20ae1d7",
+        "url": "https://code.kimi.com/kimi-code/install.sh"
+      }
+    },
+    "version": "2.10.0"
+  },
   "omp": {
     "files": {
       "omp.sh": {

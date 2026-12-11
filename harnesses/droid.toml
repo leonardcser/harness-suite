@@ -1,0 +1,41 @@
+name = "droid"
+title = "Droids"
+repo = "https://github.com/Factory-AI/factory"
+version = "1.32.3"
+command = ["droid"]
+instructions = ["AGENTS.md"]
+input = "argv"
+args = ["exec", "--skip-permissions-unsafe", "--model", "custom:suite-model-0"]
+
+[install]
+command = '''
+case "$$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) exit 1 ;; esac; \
+url=https://downloads.factory.ai/factory-cli/releases/${version}/linux/$$arch/droid; \
+curl -fsSL "$$url" -o /tmp/droid && curl -fsSL "$$url.sha256" -o /tmp/droid.sha256 && \
+printf '%s  /tmp/droid\n' "$$(/bin/cat /tmp/droid.sha256)" | sha256sum -c - && \
+install -m 755 /tmp/droid /usr/local/bin/droid && rm /tmp/droid /tmp/droid.sha256
+'''
+
+[apis.chat]
+
+[environment]
+DO_NOT_TRACK = "1"
+
+[[files]]
+path = "${home}/.factory/settings.json"
+json.customModels = [{ displayName = "suite-model", model = "${model}", provider = "generic-chat-completion-api", baseUrl = "${provider_url}/v1", apiKey = "suite-placeholder" }]
+
+# Droid defers MCP tools: the model loads one with its ToolSearch tool.
+[[mcp.bootstrap]]
+name = "ToolSearch"
+arguments = { query = "select:${server}__suite_fixture" }
+[[mcp.stdio.files]]
+path = "${home}/.factory/mcp.json"
+json.mcpServers = { "${server}" = { command = "${python}", args = ["${fixture}", "mcp", "${fixture_dir}", "${server}"] } }
+
+[native.shell]
+name = "Execute"
+arguments = { command = "${command}" }
+
+[settings.json]
+args = ["--output-format", "json"]

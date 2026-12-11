@@ -1,0 +1,35 @@
+name = "kimi-code"
+title = "Kimi Code"
+repo = "https://github.com/MoonshotAI/kimi-code"
+version = "2.10.0"
+command = ["kimi"]
+instructions = ["AGENTS.md"]
+input = "argv"
+args = ["--prompt"]
+
+[install]
+installer = "https://code.kimi.com/kimi-code/install.sh"
+command = 'curl -fsSL ${installers}/kimi-code.sh | KIMI_NO_MODIFY_PATH=1 KIMI_INSTALL_DIR=/opt/kimi-code bash -s -- --version ${version} && ln -s /opt/kimi-code/bin/kimi /usr/local/bin/kimi'
+
+[apis.chat]
+
+[[files]]
+path = "${home}/.kimi-code/config.toml"
+text = '''
+default_model = "suite"
+
+[providers.suite]
+type = "openai"
+base_url = "${provider_url}/v1"
+api_key = "suite-placeholder"
+
+[models.suite]
+provider = "suite"
+model = ${model_json}
+max_context_size = ${context_window}
+capabilities = ["tool_use"]
+'''
+
+[native.shell]
+name = "Bash"
+arguments = { command = "${command}" }
