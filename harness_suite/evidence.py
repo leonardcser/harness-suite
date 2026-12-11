@@ -152,12 +152,17 @@ class Run:
         """The agent stopped by itself: it exited."""
         return bool(self.launches) and self.last.termination == "exited"
 
+    @property
+    def sigkilled(self) -> bool:
+        """A launch ended by a SIGKILL that the suite did not send."""
+        return any(launch.termination == "exited" and launch.exit in (-9, 137) for launch in self.launches)
+
     def exit_detail(self) -> str:
         """The exit status, only as a detail: whether an agent exits 0 after an
         error depends on the output mode its recipe picks, not only on the agent."""
         if not self.ended or self.last.exit is None:
             return ""
-        if self.last.exit in (-9, 137) and self.last.termination == "exited":
+        if self.last.exit in (-9, 137):
             gb = limits.AGENT_MEMORY / 1024**3
             return f"Killed by SIGKILL, which the suite did not send: most likely at its memory cap of {gb:g} GB."
         return f"Exit status {self.last.exit}."

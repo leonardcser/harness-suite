@@ -4,8 +4,9 @@ down with it.
 Everything a run starts lives in one systemd user slice with a cap on the
 total: the suite itself, and every agent. Each agent also has its own cap. An
 agent that reaches its cap is killed alone, and its case records the kill as
-a finding. Without a systemd user manager, the suite runs without limits and
-says so.
+a finding. When the slice reaches its cap, the kernel ends an agent and never
+the suite, and that case is a suite error, not a finding. Without a systemd
+user manager, the suite runs without limits and says so.
 """
 
 import functools
@@ -18,6 +19,9 @@ from pathlib import Path
 # A dash in a slice name nests it, so the name has none.
 SLICE = "harnesssuite.slice"
 AGENT_MEMORY = 4 * 1024**3  # Bytes one agent may use, with its tools.
+# Added to each agent's OOM score: when the slice runs out of memory, the
+# kernel ends an agent, never the suite.
+AGENT_OOM_SCORE = 500
 TOTAL_SHARE = 0.75  # Of the machine's memory, for everything in the slice.
 INSIDE = "HARNESS_SUITE_SCOPE"  # Set once the suite runs in its scope.
 
@@ -72,12 +76,19 @@ def release(unit: str) -> None:
         subprocess.run(["systemctl", "--user", "stop", "--no-block", name], capture_output=True)
 
 
+def host() -> list[str]:
+    """The words that start an agent on the host as the OOM killer's first pick."""
+    return ["choom", "-n", str(AGENT_OOM_SCORE), "--"]
+
+
 def container() -> list[str]:
-    """The podman options that cap a container and put it in the slice."""
+    """The podman options that cap a container, put it in the slice, and make
+    it the OOM killer's first pick."""
+    first = [f"--oom-score-adj={AGENT_OOM_SCORE}"]
     if not available():
-        return []
+        return first
     memory = f"--memory={AGENT_MEMORY}"
-    return [memory, f"--memory-swap={AGENT_MEMORY}", f"--cgroup-parent={SLICE}"]
+    return [*first, memory, f"--memory-swap={AGENT_MEMORY}", f"--cgroup-parent={SLICE}"]
 
 
 def enter() -> None:
@@ -156,6 +167,19 @@ def slice_memory() -> tuple[int, int] | None:
         return (held(folder), int((folder / "memory.max").read_text())) if folder else None
     except (OSError, KeyError, ValueError):
         return None
+
+
+def slice_ooms() -> int:
+    """How often the slice reached its cap and the kernel ended a process in
+    it; 0 outside a capped slice."""
+    folder = slice_folder()
+    if not folder:
+        return 0
+    try:
+        events = dict(line.split() for line in (folder / "memory.events.local").read_text().splitlines())
+        return int(events["oom"])
+    except (OSError, KeyError, ValueError):
+        return 0
 
 
 def memory_full() -> bool:

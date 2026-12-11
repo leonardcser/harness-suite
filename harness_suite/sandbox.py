@@ -138,7 +138,7 @@ class Host(Sandbox):
         unit = f"harness-suite-{live.token()}"
         command = [*self.command, *argv[1:]] if self.command else argv
         variables = [f"{k}={v}" for k, v in self.environment(environment).items()]
-        return unit, [*limits.scope(limits.AGENT_MEMORY, unit), "env", "-i", *variables, *command]
+        return unit, [*limits.scope(limits.AGENT_MEMORY, unit), *limits.host(), "env", "-i", *variables, *command]
 
     def run(self, argv, timeout=60.0):
         environment = self.environment({})

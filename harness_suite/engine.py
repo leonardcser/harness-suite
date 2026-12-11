@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import fixture
+from . import fixture, limits
 from .drivers import Driver
 from .evidence import Run
 from .model import Model
@@ -104,6 +104,7 @@ def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | No
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     scenario.prepare(sandbox)
+    ooms = limits.slice_ooms()
     with (
         mcp_servers(scenario, sandbox) as servers,
         Provider(directory / "provider", model.respond, scenario.window, scenario.max_requests) as provider,
@@ -112,6 +113,8 @@ def execute(scenario: Scenario, sandbox, directory: Path) -> tuple[Run, str | No
         run.exchanges, run.epoch = provider.exchanges, provider.epoch_wall
         driver = Driver(scenario, model, sandbox, provider, directory, servers, front_door)
         driver.drive()
+    if run.sigkilled and limits.slice_ooms() > ooms:
+        return run, "The suite ran out of memory, and the kernel ended the agent."
     if isinstance(front_door, Proxy):
         run.proxied = list(front_door.seen)
     if isinstance(front_door, Tls):
