@@ -29,6 +29,7 @@ printf '#!/bin/sh\nexec /opt/jcode/jcode-linux-%s "$${@}"\n' "$$arch" > /usr/loc
 [environment]
 SUITE_API_KEY = "suite-placeholder"
 JCODE_NO_TELEMETRY = "1"
+JCODE_NO_AUTO_UPDATE = "1"
 
 [[files]]
 path = "${home}/.jcode/config.toml"
