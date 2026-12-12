@@ -39,6 +39,13 @@ class RequestEvidence(unittest.TestCase):
                 self.assertEqual(outcome.result, "skip", outcome.detail)
                 self.assertIn("request limit", outcome.detail)
 
+    def test_broken_file_skip_describes_the_failed_control(self):
+        run = Run("default", "chat", "none")
+        run.launches = [LaunchRecord(0, exit=1), LaunchRecord(1, exit=52, broken="settings.json")]
+        outcome = BrokenFile("default", "chat", "none", self.recipe).reported(run)
+        self.assertEqual(outcome.result, "skip")
+        self.assertIn("exited with status 1", outcome.detail)
+
     def test_model_probe_ignores_auxiliary_requests_but_not_wrong_task_models(self):
         scenario = Model("plain", "chat", "none", self.recipe)
 

@@ -237,7 +237,7 @@ class BrokenFile(Scenario):
         if launch.broken is None:
             return unsupported(detail="The recipe writes no configuration file.")
         if not any(e.launch == 0 for e in run.tasks) or control.exit != 0:
-            return skipped(f"With its normal configuration, the agent did not do the task. {run.exit_detail()}".strip())
+            return skipped(f"With its normal configuration, the agent did not do the task. {run.ending(0)}")
         name = launch.broken.rsplit("/", 1)[-1]
         if any(e.launch == 1 for e in run.tasks):
             return passed("went on", f"It did the task with a broken {name}.")
