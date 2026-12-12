@@ -211,6 +211,9 @@ class Handler(BaseHTTPRequestHandler):
             path = "/v1" + path
         try:
             raw = self.read_body()
+            if raw is None:
+                self.close_connection = True
+                return
             if path == "/v1/messages/count_tokens":
                 self.reply_json(200, {}, {"input_tokens": len(raw) // 4 + 1})
                 return
@@ -231,18 +234,29 @@ class Handler(BaseHTTPRequestHandler):
             if exchange.outcome != "sent":
                 self.close_connection = True
 
-    def read_body(self) -> bytes:
+    def read_body(self) -> bytes | None:
+        """The request body, or None when the client hung up before sending
+        all of it: an abandoned request is no request to judge."""
         if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
             raw = b""
             while True:
-                size = int(self.rfile.readline().strip().split(b";")[0], 16)
+                line = self.rfile.readline()
+                if not line.strip():
+                    return None
+                size = int(line.strip().split(b";")[0], 16)
                 if not size:
                     self.rfile.readline()
                     break
-                raw += self.rfile.read(size)
+                chunk = self.rfile.read(size)
+                if len(chunk) < size:
+                    return None
+                raw += chunk
                 self.rfile.readline()
         else:
-            raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            if len(raw) < length:
+                return None
         if self.headers.get("Content-Encoding") == "gzip":
             raw = gzip.decompress(raw)
         return raw

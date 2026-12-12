@@ -41,6 +41,15 @@ class Connections(unittest.TestCase):
                 self.assertIn(b"Connection: close", answer(connection))
                 self.assertEqual(connection.recv(1), b"")
 
+    def test_a_request_abandoned_before_its_whole_body_is_no_exchange(self):
+        with tempfile.TemporaryDirectory() as folder:
+            provider = Provider(Path(folder), lambda exchange: Reply(text="hi"), 200_000, 10)
+            with provider, socket.create_connection(("127.0.0.1", provider.server.server_port)) as connection:
+                connection.sendall(REQUEST[: -len(BODY)])
+                connection.shutdown(socket.SHUT_WR)
+                self.assertEqual(connection.recv(1), b"")
+            self.assertEqual(provider.exchanges, [])
+
 
 class Split(unittest.TestCase):
     def test_pieces_cut_each_line_and_multi_byte_character(self):
