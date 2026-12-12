@@ -21,6 +21,18 @@ uv run python -m harness_suite report results/RUN --details
 uv run python -m harness_suite export results/RUN RUN.json
 ```
 
+## Manual release
+
+Run `uv run python -m dev.paired YYYY-MM-DD` from a clean checkout with the
+images prepared. Use a fresh ID and keep the machine idle. Run resource
+benchmarks separately, never during the pair. Both full runs must finish
+with the planned harnesses, no suite errors and matching verdicts. Harness
+failures are findings, not suite errors.
+
+Copy `results/ID.json` and `results/ID-repeat.json` to the Lab import. Keep
+the private traces on the measurement machine. If the runs differ, inspect
+the listed cases rather than choosing one run.
+
 ## Options
 
 - `--check`: a check ID (`tools.round-trip`), an area (`tools`), or `all`. Any

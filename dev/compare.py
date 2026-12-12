@@ -25,6 +25,8 @@ def main(runs: list[str]) -> int:
             if text:
                 row = json.loads(text)
                 key = (row["harness"], row["api"], row["tools"], row["case"], row["check"])
+                if index in seen[key]:
+                    raise ValueError(f"Duplicate verdict in {run}: {key}")
                 seen[key][index] = verdict(row)
     differ = 0
     for (harness, api, tools, case, check), found in sorted(seen.items()):
