@@ -4,7 +4,7 @@ repo = "https://github.com/anthropics/claude-code"
 version = "2.1.341"
 command = ["claude"]
 instructions = ["CLAUDE.md"]  # What the agent reads from the workspace.
-input = "stdin"
+input = "argv"
 args = ["--print", "--model", "${model}", "--dangerously-skip-permissions"]
 
 [install]  # The image: the official installer, frozen in installers/ (see images.py).
