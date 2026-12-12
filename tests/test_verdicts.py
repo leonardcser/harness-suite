@@ -17,6 +17,7 @@ from harness_suite.provider import Exchange
 from harness_suite.results import RECOMMENDED, CheckInfo, gap
 from harness_suite.scenarios.context import FACT, Overflow, ResumeCompacted
 from harness_suite.scenarios.request import TEXTS, Input, Model, Tls
+from harness_suite.scenarios.settings import BrokenFile, Effort
 from harness_suite.scenarios.stream import Framing
 from harness_suite.scenarios.tools import RoundTrip
 from harness_suite.script import DONE, PROMPT
@@ -25,6 +26,18 @@ from harness_suite.script import DONE, PROMPT
 class RequestEvidence(unittest.TestCase):
     def setUp(self):
         self.recipe = recipe.load(str(Path(__file__).with_name("fake.toml")))
+
+    def test_settings_comparisons_need_both_launches(self):
+        run = Run("default", "chat", "none")
+        run.launches.append(LaunchRecord(0, termination="request-limit", exit=137))
+        run.exchanges.append(Exchange(1, "chat", 0, SimpleNamespace(), "task"))
+        for check in (BrokenFile, Effort):
+            with self.subTest(check=check.id):
+                scenario = check("default", "chat", "none", self.recipe)
+                [(info, name)] = scenario.checks()
+                outcome = engine.judge(scenario, info, name, run)
+                self.assertEqual(outcome.result, "skip", outcome.detail)
+                self.assertIn("request limit", outcome.detail)
 
     def test_model_probe_ignores_auxiliary_requests_but_not_wrong_task_models(self):
         scenario = Model("plain", "chat", "none", self.recipe)

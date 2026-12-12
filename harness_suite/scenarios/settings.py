@@ -14,11 +14,8 @@ def reasoning_settings(request) -> dict:
     return values
 
 
-def first_per_launch(run) -> list:
-    found = {}
-    for exchange in run.tasks:
-        found.setdefault(exchange.launch, exchange.request)
-    return [found.get(index) for index in range(len(run.launches))]
+def first_request(run, launch):
+    return next((e.request for e in run.tasks if e.launch == launch), None)
 
 
 class Effort(Scenario):
@@ -39,9 +36,9 @@ class Effort(Scenario):
 
     @check(OPTIONAL)
     def changes(self, run):
-        low, high = first_per_launch(run)
+        low, high = first_request(run, 0), first_request(run, 1)
         if not low or not high:
-            return skipped(f"No request reached the provider. {run.exit_detail()}".strip())
+            return skipped(f"Both settings need a task request. {run.ending(0)} {run.ending(1)}")
         a, b = reasoning_settings(low), reasoning_settings(high)
         if a == b:
             # The recipe configures the setting, and tells the agent what its
@@ -234,6 +231,8 @@ class BrokenFile(Scenario):
 
     @check(RECOMMENDED)
     def reported(self, run):
+        if len(run.launches) < 2:
+            return skipped(f"The broken configuration was not tested. {run.ending(0)}")
         control, launch = run.launches
         if launch.broken is None:
             return unsupported(detail="The recipe writes no configuration file.")
