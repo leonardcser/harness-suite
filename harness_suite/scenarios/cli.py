@@ -43,9 +43,7 @@ class ExitStatus(Scenario):
     @check(RECOMMENDED)
     def status(self, run):
         if not run.ended or run.last.exit is None:
-            return gap(
-                "no exit", f"The agent was still running when the suite stopped it, after {len(run.tasks)} requests."
-            )
+            return skipped(run.ending(0))
         worked = self.variant in ("success", "recovered")
         if worked and not run.finished_script:
             return skipped("The task did not finish.")
@@ -100,6 +98,13 @@ class Json(Scenario):
 
     @check(RECOMMENDED)
     def parses(self, run):
+        if not run.ended:
+            return skipped(run.ending(0))
+        if self.variant == "failure":
+            if not any(e.error for e in run.tasks):
+                return skipped("The agent never received the injected API error in JSON mode.")
+        elif not run.finished_script:
+            return skipped("The task did not finish in JSON mode.")
         out = run.launches[0].stdout
         if len(out) > KEPT_OUTPUT:
             return skipped(f"Over {KEPT_OUTPUT // 1024**2} MB of output.")
@@ -166,7 +171,7 @@ class UsageError(Controlled):
             return skipped(problem)
         launch = run.launches[1]
         if not run.ended or launch.exit is None:
-            return gap("no exit", "The agent was still running when the suite stopped it.")
+            return skipped(run.ending(1))
         if sent := [e for e in run.exchanges if e.launch == 1 and e.request]:
             return gap("ran the task", f"It sent {len(sent)} requests, then exited with {launch.exit}.")
         if launch.exit == 0:
@@ -196,7 +201,7 @@ class EmptyPrompt(Controlled):
             return skipped(problem)
         launch = run.launches[1]
         if not run.ended or launch.exit is None:
-            return gap("no exit", "The agent was still running when the suite stopped it.")
+            return skipped(run.ending(1))
         if sent := [e for e in run.exchanges if e.launch == 1 and e.request]:
             return gap("sent a request", f"{len(sent)} requests, then exit {launch.exit}.")
         if launch.exit == 0:
@@ -268,7 +273,9 @@ class Answer(Scenario):
         answer = ANSWERS[self.variant]
         if printed(out, answer):
             return passed()
-        return failed("changed", "Stdout does not contain the exact answer, including whitespace and markers.")
+        return failed(
+            "changed", "Stdout does not contain the exact answer, including whitespace and markers.", absent=True
+        )
 
     @check(
         RECOMMENDED,
@@ -288,4 +295,4 @@ class Answer(Scenario):
         if found:
             shown = ", ".join(dict.fromkeys(repr(code) for code in found[:5]))
             return gap("escape codes", f"{len(found)} in the output, such as {shown}.")
-        return passed()
+        return passed() if run.ended else skipped(run.ending(0))

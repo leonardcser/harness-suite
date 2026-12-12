@@ -356,13 +356,19 @@ CASES = {
     "chat: reasoning kept in the tool loop": (
         "chat",
         {"model": "m", "messages": CHAT_TURN},
-        {"reasoning": {"c1": "plan"}},
+        {"reasoning": {Call("c1", "shell", "{}"): "plan"}},
         None,
     ),
     "chat: reasoning dropped in the tool loop": (
         "chat",
         {"model": "m", "messages": [CHAT_TURN[0], {**CHAT_TURN[1], "reasoning_content": None}, CHAT_TURN[2]]},
-        {"reasoning": {"c1": "plan"}},
+        {"reasoning": {Call("c1", "shell", "{}"): "plan"}},
+        "must be passed back",
+    ),
+    "chat: remapping a call ID still requires its reasoning": (
+        "chat",
+        {"model": "m", "messages": [CHAT_TURN[0], {**CHAT_TURN[1], "reasoning_content": None}, CHAT_TURN[2]]},
+        {"reasoning": {Call("original", "shell", "{} "): "plan"}},
         "must be passed back",
     ),
     "chat: reasoning dropped after the tool loop": (
@@ -377,7 +383,7 @@ CASES = {
                 {"role": "user", "content": "next"},
             ],
         },
-        {"reasoning": {"c1": "plan"}},
+        {"reasoning": {Call("c1", "shell", "{}"): "plan"}},
         None,
     ),
     "anthropic: an empty text block in a tool result": (

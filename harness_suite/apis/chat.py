@@ -164,8 +164,17 @@ def reasoning_problem(request: Request, store: dict) -> str | None:
     raw = request.raw.get("messages", [])
     last_turn = next((item for item in reversed(raw) if item.get("role") == "assistant"), {})
     open_turn = bool(raw) and raw[-1].get("role") == "tool"
-    calls = [call.get("id") for call in last_turn.get("tool_calls") or []]
-    expected = next((store["reasoning"][c] for c in calls if c in store.get("reasoning", {})), None)
+    # A client may consistently remap IDs on a stateless API. Match the
+    # same name and parsed arguments as the result checks do.
+    calls = next((m.of(Call) for m in reversed(request.messages) if m.role == "assistant"), [])
+    expected = next(
+        (
+            text
+            for issued, text in reversed(store.get("reasoning", {}).items())
+            if any(issued.matches(call) for call in calls)
+        ),
+        None,
+    )
     sent = last_turn.get("reasoning_content") or last_turn.get("reasoning") or ""
     if open_turn and expected and sent.strip() != expected.strip():
         return (
@@ -207,7 +216,7 @@ def finish(reply: Reply) -> str:
 def remember(reply: Reply, store: dict) -> None:
     """Keep the reasoning of a tool turn: the client must send it back."""
     for call in reply.calls if reply.thinking else ():
-        store.setdefault("reasoning", {})[call.id] = reply.thinking
+        store.setdefault("reasoning", {})[call] = reply.thinking
 
 
 def body(request: Request, reply: Reply, number: int, store: dict) -> dict:

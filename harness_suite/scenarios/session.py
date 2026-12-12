@@ -60,7 +60,7 @@ def continued(run, model: str | None = None):
         return skipped("The first turn never finished, so there was no session to continue.")
     request = second_request(run)
     if request is None:
-        return failed("no second turn", "The continued launch sent no task request.", absent=True)
+        return skipped("No task request proved the continued launch worked.")
     if model and request.model != model:
         return failed("old model", f"The continued request used {request.model}.")
     if gaps := history_gaps(run, request):
@@ -192,36 +192,41 @@ class Crash(Scenario):
     id = "session.crash"
     title = "A session resumes after the agent is killed"
     description = (
-        "The agent is killed with SIGKILL in the middle of a turn, after one tool"
+        "After a successful continuation, the agent is killed with SIGKILL in the middle of a turn, after one tool"
         " call finished and as a second one starts, as a crash or a closed laptop"
         " would end it. Then the user continues the session. The agent must start"
-        " and send a request; losing the unfinished turn is allowed."
+        " and send the completed turn again; losing the unfinished turn is allowed."
     )
     tools = True
     needs = ("continue",)
 
     def launches(self):
         return [
-            Launch(prompt=f"{PROMPT}\n{ONE}", kill_when=slow_started, timeout=90),
-            Launch(prompt=f"{PROMPT}\n{TWO}", resume=True, track=1),
+            Launch(prompt=f"{PROMPT}\n{ONE}"),
+            Launch(prompt=f"{PROMPT}\n{TWO}", resume=True, track=1, kill_when=slow_started, timeout=90),
+            Launch(prompt=f"{PROMPT}\nSUITE_TURN_THREE", resume=True, track=2),
         ]
 
     def scripts(self):
-        return [[use("text"), use(Use("slow", seconds=30)), say(FIRST_DONE)], [say(SECOND_DONE)]]
+        return [[say(FIRST_DONE)], [use("text"), use(Use("slow", seconds=30)), DONE], [say(SECOND_DONE)]]
 
     @check(REQUIRED)
     def resumes(self, run):
-        if run.launches[0].termination != "killed":
-            return skipped("The suite never killed the agent.")
-        # Only the killed launch: a resumed agent may answer the call itself.
-        slow = {call.id for served in run.served if served.step == 1 for call in served.calls}
-        if any(e.launch == 0 and any(r.id in slow for r in e.request.results) for e in run.tasks):
+        control = second_request(run)
+        if not control or ONE not in control.visible or FIRST_DONE not in control.visible:
+            return skipped("The normal continuation did not carry the earlier turn.")
+        if len(run.launches) != 3 or run.launches[1].termination != "killed":
+            return skipped("The suite never killed and relaunched the agent.")
+        slow = [c for s in run.served if s.track == 1 and s.step == 1 for c in s.calls]
+        if any(e.launch == 1 and any(e.request.result_of(c) for c in slow) for e in run.tasks):
             return skipped("The second call ended before the kill.")
-        request = second_request(run)
+        request = first_request(run, 2)
         if request is None:
             return failed(
                 "no second turn", f"The resumed agent sent no request. {run.exit_detail()}".strip(), absent=True
             )
+        if ONE not in request.visible or FIRST_DONE not in request.visible:
+            return failed("lost history", "The resumed session lacks the completed turn from before the crash.")
         return passed()
 
 

@@ -48,11 +48,26 @@ class Thinking:
     signature: str | None = None
 
 
+LONG_UNKNOWN_TOOL = "suite_" + "x" * 234
+
+
 @dataclass(frozen=True)
 class Call:
     id: str
     name: str
     arguments: str  # The raw JSON text, which may be invalid on purpose.
+
+    def matches(self, sent: "Call") -> bool:
+        """Match replayed calls without relying on an API's choice of IDs."""
+        # Only the deliberately oversized name may be shortened or hashed.
+        if self.name != sent.name and not (self.name == LONG_UNKNOWN_TOOL and 0 < len(sent.name) < len(self.name)):
+            return False
+        arguments = self.args()
+        return (
+            arguments is not None
+            and arguments == sent.args()
+            and (self.name == sent.name or bool(arguments.get("token")))
+        )
 
     def args(self) -> dict | None:
         try:
@@ -136,19 +151,13 @@ class Request:
         return next((r for r in self.results if r.id == call_id), None)
 
     def sent_as(self, call: Call) -> set[str]:
-        """The IDs a call has in this history: its own, and any the agent gave
-        it, found by the same tool and arguments. A stateless API allows new IDs
-        that the agent uses alike for the call and its result."""
-        arguments = call.args()
-        return {call.id} | {
-            sent.id
-            for sent in self.calls
-            if arguments is not None and (sent.name, sent.args()) == (call.name, arguments)
-        }
+        """A stateless client may consistently remap a call and its result."""
+        return {call.id} | {sent.id for sent in self.calls if call.matches(sent)}
 
     def result_of(self, call: Call) -> Result | None:
         """The result of a call, under its own ID or one the agent gave it."""
-        return next((r for r in self.results if r.id in self.sent_as(call)), None)
+        ids = self.sent_as(call)
+        return next((r for r in self.results if r.id in ids), None)
 
     @property
     def user_texts(self) -> list[str]:

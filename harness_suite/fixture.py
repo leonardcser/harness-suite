@@ -514,6 +514,8 @@ class Server:
         entry = {"event": "rpc", "method": method, "id": message.get("id")}
         if method is None:
             entry["answer"] = "error" if "error" in message else "result"
+            if isinstance(message.get("error"), dict):
+                entry["error_code"] = message["error"].get("code")
             entry["result"] = json.dumps(message.get("result", message.get("error")))[:400]
         elif method in ("initialize", "tools/call", "notifications/cancelled", "tools/list", "logging/setLevel"):
             entry["params"] = params

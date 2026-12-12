@@ -97,7 +97,7 @@ class ToolLoop(Scenario):
         if not reasoned(run):
             return skipped(UNREASONED)
         last = run.calls[-1]
-        follow = next((r for r in run.requests if last and r.result(last.id)), None)
+        follow = next((r for r in run.requests if r.result_of(last)), None)
         if follow is None:
             return failed("no result", "The tool loop did not go on after the reasoning.", absent=True)
         if self.variant in ("redacted", "omitted"):

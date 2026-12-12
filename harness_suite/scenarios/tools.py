@@ -5,7 +5,7 @@ import json
 from dataclasses import replace
 
 from ..fixture import marker
-from ..messages import Call, Error, Reply, Result, Stream
+from ..messages import LONG_UNKNOWN_TOOL, Call, Error, Reply, Result, Stream
 from ..results import INFO, OPTIONAL, RECOMMENDED, REQUIRED, check, failed, gap, label, passed, skipped
 from ..scenario import Scenario
 from ..script import DONE, TASK, Use, fail_with, say, use
@@ -257,7 +257,7 @@ class UnknownTool(Scenario):
         return ("tool-name",) if self.variant == "long-name" else ()
 
     def script(self):
-        name = "suite_" + "x" * 234 if self.variant == "long-name" else "suite_tool_that_does_not_exist"
+        name = LONG_UNKNOWN_TOOL if self.variant == "long-name" else "suite_tool_that_does_not_exist"
         return [use(Use("text", name=name)), DONE]
 
     @check(RECOMMENDED)

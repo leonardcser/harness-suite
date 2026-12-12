@@ -186,8 +186,9 @@ class Mcp:
             }.get(method)
             if result is None or flag("--mcp-mute"):
                 return
-            if flag("--mcp-refuse-requests"):
-                error = {"code": -32601, "message": f"fake does not handle {method}"}
+            declined = method == "sampling/createMessage" and flag("--mcp-decline-sampling")
+            if declined or flag("--mcp-refuse-requests"):
+                error = {"code": -1 if declined else -32601, "message": "No"}
                 self.send({"jsonrpc": "2.0", "id": message["id"], "error": error})
                 return
             self.send({"jsonrpc": "2.0", "id": message["id"], "result": result})
@@ -774,6 +775,8 @@ def run_tools(calls: dict, messages: list) -> None:
                 output = f"Error: no tool named {call['name']}"
         if flag("--clip"):
             output = output[:100]
+        if flag("--exit-after-tool"):
+            sys.exit(0)
         if not flag("--drop-result"):
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": output})
     if flag("--swap-results") and len(calls) > 1:

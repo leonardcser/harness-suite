@@ -220,7 +220,7 @@ DEFECTS = {
     "tools.arguments": ("escaping", ("--strip-returns",), "fail", "changed", {}),
     "tools.call-ids": ("long", ("--swap-results",), "fail", "no result", {}),
     "tools.effect-once": ("server", ("--run-twice",), "fail", "ran twice", {}),
-    "tools.empty-result": ("nothing", ("--drop-result",), "fail", "no result", {}),
+    "tools.empty-result": ("nothing", ("--exit-after-tool",), "fail", "no result", {}),
     "tools.incomplete": ("malformed-json", ("--run-broken",), "fail", "ran broken call", {}),
     "tools.parallel": ("three-mixed", ("--swap-results",), "fail", "wrong result", {}),
     "tools.reused-id": ("default", ("--keep-ids",), "gap", "rejected by the API", {"api": "anthropic"}),
@@ -403,6 +403,10 @@ class DefectiveAgent(unittest.TestCase):
         for check, variants in runner.CORE.items():
             self.assertIn(DEFECTS[check][0], variants, check)
 
+    def test_mcp_sampling_refusal(self):
+        row = outcome("mcp.sampling", "default", "--mcp-decline-sampling", source="mcp")
+        self.assertEqual((row["result"], row["summary"]), ("pass", "declined"), row)
+
     def test_mcp_client_without_capabilities(self):
         self.assertCaught("mcp.roots", "default", "--mcp-no-capabilities", result="unsupported", source="mcp")
 
@@ -414,7 +418,7 @@ class DefectiveAgent(unittest.TestCase):
 
     def test_dropped_result(self):
         rows = results("tools.round-trip", "text", "--drop-result")
-        self.assertEqual(rows["tools.round-trip"]["result"], "fail", rows)
+        self.assertEqual(rows["tools.round-trip"]["result"], "skip", rows)
         self.assertEqual(rows["request.valid"]["summary"], "invalid request", rows)
 
     def test_double_execution(self):

@@ -231,10 +231,10 @@ def judge(scenario: Scenario, info: CheckInfo, name: str, run: Run) -> Outcome:
         outcome = conform(info.level, getattr(scenario, name)(run))
     except Exception as error:
         return suite_error("suite error", f"{type(error).__name__}: {error}")
-    # What did not happen before the deadline might still have: the deadline
-    # bounds the run, not the verdict.
-    if outcome.absent and any(launch.termination == "deadline" for launch in run.launches):
-        return skipped(f"The agent still ran at the deadline, so this is not a finding: {outcome.summary}.")
+    if outcome.absent and (not run.ended or any(launch.termination == "deadline" for launch in run.launches)):
+        return skipped(f"No natural exit to establish absence: {outcome.summary}.")
+    if outcome.absent and broken(scenario, run, provoked=False):
+        return skipped("The provider rejected the request. See request.valid.")
     # An agent that does nothing passes nothing.
     if outcome.result in ("pass", "label") and not scenario.silent and not run.reached:
         return skipped("The agent never reached the provider.")

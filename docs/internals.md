@@ -13,9 +13,11 @@
 - Keeps state as the real APIs do: thinking signatures, encrypted reasoning,
   stored Responses items.
 
-The model tells task requests from side requests (titles, summaries) and
-sub-agent requests, and follows a script for each. It counts 4 bytes as one
-token and enforces the context window.
+The model follows the tool-capable loop, even for a text-only answer. It
+recognizes planted prompt markers, pending calls and checkpoints, not the
+agent's instructions. Tool-free requests can quote the whole task and are
+answered separately. The model counts 4 bytes as one token and enforces the
+context window.
 
 ## Fixture
 

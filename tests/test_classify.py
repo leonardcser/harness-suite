@@ -4,7 +4,7 @@ import unittest
 
 from harness_suite.apis import chat
 from harness_suite.evidence import Run, Served
-from harness_suite.messages import Call
+from harness_suite.messages import LONG_UNKNOWN_TOOL, Call
 from harness_suite.model import Model
 from harness_suite.scenarios import find
 from harness_suite.script import TASK
@@ -32,6 +32,13 @@ class Classify(unittest.TestCase):
         body = {"model": "suite-model", "messages": [PROMPT, *messages], "tools": tools}
         return self.model.classify(chat.parse(body, {}, {}), self.model.tracks[0])[0]
 
+    def test_rewritten_call_needs_the_same_action(self):
+        args = '{"kind":"text","token":"probe_0_0"}'
+        shortened = Call("new", "suite_" + "x" * 50 + "885816f8", args)
+        self.assertTrue(Call("original", LONG_UNKNOWN_TOOL, args).matches(shortened))
+        self.assertFalse(Call("original", LONG_UNKNOWN_TOOL, args.replace("0_0", "1_0")).matches(shortened))
+        self.assertFalse(Call("original", "another_tool" * 8, args).matches(shortened))
+
     def test_requests(self):
         cases = {
             "the user's prompt": (True, ()),
@@ -42,8 +49,8 @@ class Classify(unittest.TestCase):
                 False,
                 (*turn("c1", OLDER), {"role": "user", "content": "Describe it."}),
             ),
-            "a summary request after results": (
-                False,
+            "a reminder cannot hide a pending result": (
+                True,
                 (*turn("c2"), {"role": "user", "content": "Stop and produce a handoff summary."}),
             ),
             "a checkpoint with our summary": (
@@ -58,13 +65,6 @@ class Classify(unittest.TestCase):
                 (
                     {"role": "assistant", "content": "ok"},
                     {"role": "user", "content": "Earlier work, summarized: SUITE_AUX_REPLY"},
-                ),
-            ),
-            "a title turn on the whole conversation, tools off": (
-                False,
-                (
-                    {"role": "user", "content": "Ephemeral side-channel turn. Do NOT emit tool calls."},
-                    {"role": "user", "content": "<title-request>\nName this session.\n</title-request>"},
                 ),
             ),
             "plain text after the task": (
@@ -88,18 +88,17 @@ class Classify(unittest.TestCase):
     def test_no_tools_is_a_side_request(self):
         self.assertFalse(self.task(tools=[]))
 
+    def test_output_schema_alone_cannot_consume_a_task(self):
+        self.assertFalse(self.task(tools=[{"type": "function", "function": {"name": "output"}}]))
+
     def test_title_and_text_task_can_share_the_user_prompt(self):
         scenario = find("stream.ended-early")[0]("error", "chat", "none", fake())
         model = Model(scenario, Run("error", "chat", "none"), {})
-        for instruction, task in [
-            ("You will generate a short title for the conversation.", False),
-            ("Answer the user. Do not generate a title.", True),
-            ("You are a coding assistant.", True),
-        ]:
-            with self.subTest(instruction):
+        for instruction in ("Generate a title", "Write a summary", "Réponds à la question"):
+            for tools in ([], TOOLS):
                 system = {"role": "system", "content": instruction}
-                request = chat.parse({"model": "suite-model", "messages": [system, PROMPT]}, {}, {})
-                self.assertEqual(model.classify(request, model.tracks[0])[0], task)
+                request = chat.parse({"model": "suite-model", "messages": [system, PROMPT], "tools": tools}, {}, {})
+                self.assertEqual(model.classify(request, model.tracks[0])[0], bool(tools))
 
 
 if __name__ == "__main__":

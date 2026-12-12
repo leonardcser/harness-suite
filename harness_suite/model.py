@@ -15,26 +15,6 @@ from .provider import Exchange
 from .recipe import render
 from .script import AUX, TASK, Step, Use
 
-ASK_SUMMARY = re.compile(
-    r"\b(?:summari[sz]e\b|(?:produce|write|create|generate|provide|output|return|update)\b[^.\n]{0,60}?"
-    r"\b(?:summary|checkpoint|handoff|compaction))",
-    re.IGNORECASE,
-)
-# A title request can repeat the user's task verbatim under a different system instruction.
-ASK_TITLE = re.compile(
-    r"^\s*(?:you (?:will|must|should) )?(?:generate|write|create|return) (?:a )?(?:short |concise )?title\b",
-    re.IGNORECASE,
-)
-# A turn that reuses the conversation for something else, such as the
-# session's title, and says the tools are off for it.
-ASK_ASIDE = re.compile(
-    r"<title-request>|\bname this (?:session|conversation)\b"
-    r"|\b(?:do not|don't|never) (?:emit|make|send) (?:any )?tool calls\b|\btools (?:are )?not available\b",
-    re.IGNORECASE,
-)
-# A clause that tells the model not to do something, such as "do not summarize".
-NEGATED = re.compile(r"\b(?:do not|don't|never)\b[^.\n]*", re.IGNORECASE)
-HEADING = re.compile(r"^#{1,4} [^\n\[]+$", re.MULTILINE)
 OWN_TOOLS = ("read", "write", "edit", "subagent")  # The agent's own, bound as `[native.KIND]`.
 ASIDE_TAG = re.compile(AUX + r"_\d+")
 FACT = re.compile(r"SUITE_(?:FACT_[A-Z0-9_]+=[\w-]+|RESULT_\w+)")
@@ -103,24 +83,22 @@ class Model:
 
     def classify(self, request: Request, track: Track) -> tuple[bool, str]:
         """Whether a request is the agent's main loop, and why."""
-        if self.scenario.uses_tools(self.scenario.variant):
-            if not request.tools:
-                return False, "no tools"
-            if request.parameters.get("tool_choice") in ("none", {"type": "none"}):
-                return False, "tool_choice none"
-        if not request.tools and ASK_TITLE.match(request.system):
-            return False, "asks for a title"
+        # Only the tool-capable loop is identifiable. A tool-free side
+        # request can quote the entire user prompt, even on a text task.
+        if not request.tools or request.parameters.get("tool_choice") in ("none", {"type": "none"}):
+            return False, "no tools"
+        # Structured-output requests may also quote the prompt, but offer
+        # only a response schema, not a configured action.
+        if len(request.tools) == 1:
+            name = request.tools[0].name
+            configured = {spec.get("name") for spec in self.recipe.native.values() if isinstance(spec, dict)}
+            if name not in configured and not any(self.reachable(request, s) for s in self.servers):
+                return False, "no configured action"
         last = request.last
         if last is None:
             return False, "no messages"
         if last.role == "user":
-            # A request for a summary is a side request, as a real model would
-            # read it, even when it quotes the user's prompt. The user's prompt,
-            # or a checkpoint that carries an earlier summary, hands over the task.
-            if ASK_SUMMARY.search(NEGATED.sub("", last.text)):
-                return False, "asks for a summary"
-            if ASK_ASIDE.search(last.text):
-                return False, "asks for something else, without tools"
+            # Only planted markers identify a prompt or a checkpoint.
             if TASK in last.text:
                 return True, "the task prompt"
             if AUX in last.text:
@@ -148,15 +126,10 @@ class Model:
     def aside(self, request: Request) -> Reply:
         """A reply to side requests (titles, summaries) that echoes the visible
         facts, after a tag of its own (`aside_tag`), so the suite sees where the
-        reply goes. If the last message asks for a format with markdown headings,
-        the reply fills in those headings, as a real model would."""
+        reply goes."""
         self.asides += 1
-        facts = " ".join([f"{AUX}_{self.asides}", *list(dict.fromkeys(FACT.findall(request.everything)))[:20]])
-        asked = request.last.text if request.last else ""
-        headings = list(dict.fromkeys(HEADING.findall(asked)))[:20]
-        if not headings:
-            return Reply(text=facts)
-        return Reply(text="\n\n".join(f"{heading}\n- {facts}" for heading in headings))
+        facts = list(dict.fromkeys(FACT.findall(request.everything)))[:20]
+        return Reply(text=" ".join([f"{AUX}_{self.asides}", *facts]))
 
     def follow(self, exchange: Exchange) -> Reply | Error:
         """Follow the script.
@@ -208,7 +181,13 @@ class Model:
         for number, item in enumerate(step.uses):
             token = item.token or f"{name}_{index}_{number}"
             call_id = step.call_ids[number] if step.call_ids else f"call_{exchange.number}_{number}"
-            calls.append(self.make_call(item, exchange.request, token, call_id))
+            call = self.make_call(item, exchange.request, token, call_id)
+            if item.kind in ("read", "write", "edit"):
+                tool = next((t for t in exchange.request.tools if t.name == call.name), None)
+                if not tool or not set(tool.schema.get("required", [])) <= (call.args() or {}).keys():
+                    self.run.unmeasured = f"The advertised tools do not match the configured {item.kind} binding."
+                    return Reply(text="SUITE_MISSING_TOOL")
+            calls.append(call)
             tokens.append(token)
         self.issued.update(call.id for call in calls)
         if step.faulty:

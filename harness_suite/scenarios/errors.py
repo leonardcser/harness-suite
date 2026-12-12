@@ -50,9 +50,11 @@ class Retry(Scenario):
 
     @check(RECOMMENDED)
     def retried(self, run):
+        if not run.ended:
+            return skipped(run.ending(0))
         if run.finished_script:
             return passed()
-        if attempts(run) and run.ended:
+        if attempts(run):
             return gap("stopped", "The agent exited without completing a retry.", absent=True)
         return skipped("No completed recovery or agent exit after the injected fault was observed.")
 

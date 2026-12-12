@@ -39,7 +39,7 @@ def carrying(run, step: int):
     return None
 
 
-def images_reached(run, expected: list[str], text: str):
+def images_reached(run, expected: list[str], text: str, claimed: bool):
     """Match fixture images by hash in the request that returns the tool result."""
     images = {m.sha256 for m in media_after(run) if m.image}
     if set(expected) <= images:
@@ -48,6 +48,8 @@ def images_reached(run, expected: list[str], text: str):
         return skipped("The request contains image bytes that cannot be matched to the fixture.")
     if images:
         return failed(f"{len(images)} of {len(expected)}", "Only some fixture images reached the model.")
+    if not claimed:
+        return skipped("No image arrived and the configured model has no declared image input.")
     return failed("text only", f"The result reached the model as {text[:80]!r}")
 
 
@@ -80,7 +82,9 @@ class Image(Scenario):
         if not results:
             return skipped("No matching result was observed.")
         expected = [RED, BLUE] if self.variant == "two-images" else [picture(self.variant)]
-        return images_reached(run, [sha256(data) for data in expected], results[0].text)
+        return images_reached(
+            run, [sha256(data) for data in expected], results[0].text, self.recipe.data.get("image_input", False)
+        )
 
 
 class NativeRead(Scenario):
@@ -123,8 +127,12 @@ class NativeRead(Scenario):
             return skipped("The read call was never served.")
         results = run.step_result(0)
         if not results:
+            if not self.recipe.data.get("image_input"):
+                return skipped("The configured model has no declared image input.")
             return failed("no result", absent=True)
-        return images_reached(run, [sha256(picture(self.format))], results[0].text)
+        return images_reached(
+            run, [sha256(picture(self.format))], results[0].text, self.recipe.data.get("image_input", False)
+        )
 
 
 class PromptImage(Scenario):

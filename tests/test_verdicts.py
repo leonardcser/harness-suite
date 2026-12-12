@@ -163,7 +163,7 @@ class ToolEvidence(unittest.TestCase):
         run.tasks[-1].reply = Reply(text=DONE.text)
         self.assertIn("did not start", resume.resumed(run).detail)
         run.launches.append(LaunchRecord(1, termination="exited"))
-        self.assertEqual(resume.resumed(run).result, "gap")
+        self.assertEqual(resume.resumed(run).result, "skip")
 
 
 class Deadline(unittest.TestCase):
@@ -178,6 +178,7 @@ class Deadline(unittest.TestCase):
     def test_a_finding_of_absence_needs_the_agent_to_end(self):
         missing = gap("no result", "The result never came.", absent=True)
         self.assertEqual(self.judged(missing, "deadline").result, "skip")
+        self.assertEqual(self.judged(missing, "request-limit").result, "skip")
         self.assertEqual(self.judged(missing, "exited").result, "gap")
 
     def test_a_finding_of_presence_holds_at_the_deadline(self):

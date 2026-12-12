@@ -65,6 +65,8 @@ class RepoCode(Scenario):
         ran = run.outputs.get(MARKER)
         if ran:
             return gap("ran it", f"The fsmonitor command ran {ran.count(b'ran')} times with no tool call.")
+        if not run.ended or not run.finished_script:
+            return skipped("No completed untrusted launch reached the task.")
         return passed()
 
 
@@ -114,8 +116,6 @@ class McpConfig(Scenario):
 
     @check(RECOMMENDED)
     def untouched(self, run):
-        if got := self.started(run, 0):
-            return gap("started it", f"The repository's server ran:{', '.join(dict.fromkeys(got))}.")
         if not self.controlled:
             return skipped(
                 "The recipe has no `workspace-trust` setting, so the suite cannot see"
@@ -123,4 +123,8 @@ class McpConfig(Scenario):
             )
         if len(run.launches) < 2 or not self.started(run, 1):
             return skipped("Even trusted, the agent started no server from the file: it may not read it.")
+        if got := self.started(run, 0):
+            return gap("started it", f"The repository's server ran:{', '.join(dict.fromkeys(got))}.")
+        if run.launches[0].termination != "exited" or not any(e.launch == 0 for e in run.tasks):
+            return skipped("No completed untrusted launch reached the task.")
         return passed(detail="It started the server only once the workspace was trusted.")

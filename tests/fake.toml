@@ -1,5 +1,6 @@
 # The fake agent of the unit tests. Its defects are added to its args.
 name = "fake"
+image_input = true
 # The tests run it with their own Python.
 command = ["python3", "fake_harness.py"]
 instructions = ["AGENTS.md"]

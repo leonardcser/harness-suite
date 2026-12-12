@@ -80,7 +80,7 @@ def understood(run, text: str = TEXT):
         return failed("no result", "The tool call was not parsed or its result never came back.", absent=True)
     if marker(run.tokens(0)[0]) not in results[0].text:
         return failed("wrong result")
-    follow = next((r for r in run.requests if r.result(run.calls[-1].id)), None)
+    follow = next((r for r in run.requests if r.result_of(run.calls[-1])), None)
     said = [m.text for m in follow.messages if m.role == "assistant"] if follow else []
     if not any(text in sent for sent in said):
         return failed(

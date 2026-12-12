@@ -51,7 +51,7 @@ setting, and no workspace trusted in advance.
   same agent gives the same verdict on every run. Work at the same time is out
   of scope, and so is what the agent did in the background while the suite
   waited.
-- **Deadlines bound the run, not the verdict.** A deadline without the evidence
+- **Limits bound the run, not the verdict.** A deadline or request cap without the evidence
   the check needs is not measured. A finding of absence, such as a result that
   never came, holds only if the agent ended before the deadline. Do not grade
   latency, infer backoff from silence, or treat the absence of a fixture event

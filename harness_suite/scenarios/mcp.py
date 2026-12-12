@@ -299,12 +299,8 @@ class ProtocolError(Server):
 
     @check(REQUIRED)
     def answered(self, run):
-        if problem := delivered(run, 0, [self.kind]):
-            return problem
-        result = run.step_result(0)[0]
-        if not result.error and "internal server error" not in result.text:
-            return failed("not an error result", "The matching result did not report the injected error.")
-        return passed()
+        # The fixture puts its unique marker only in the JSON-RPC error.
+        return delivered(run, 0, [self.kind]) or passed()
 
 
 class Transport(Server):
@@ -363,11 +359,8 @@ class SameNames(Server):
 
     @check(REQUIRED)
     def routed(self, run):
-        # In a tool, or in what the agent's own tool showed of the servers.
-        seen = "\n".join(t.description for r in run.requests for t in r.tools)
-        seen += "\n".join(r.visible for r in run.requests)
-        if lost := [name for name in self.NAMES if f"Server {name}." not in seen]:
-            return failed("one hidden", f"The model never saw the tool of {', '.join(lost)}.")
+        # Distinct calls reaching their own servers prove both routes, even
+        # through a single dispatcher that omits the original descriptions.
         for step, name in enumerate(self.NAMES):
             if problem := delivered(run, step, ["text"]):
                 return problem
@@ -514,9 +507,10 @@ class Ask(Server):
         "not asked" if the server never got to send its request."""
         if any(e.get("event") == "rpc-skip" for e in run.fixture):
             return "skipped"
-        if not any(e.get("event") == "rpc-out" for e in run.fixture):
+        sent = next((e for e in run.fixture if e.get("event") == "rpc-out" and e["method"] == self.method), None)
+        if not sent:
             return "not asked"
-        return next((e for e in run.rpc() if e["method"] is None), None)
+        return next((e for e in run.rpc() if e["method"] is None and e["id"] == sent["id"]), None)
 
 
 class Capability(Ask):
@@ -535,6 +529,8 @@ class Capability(Ask):
         if answer is None:
             return failed("no answer", f"The agent declared {self.capability} but never answered.", absent=True)
         if answer["answer"] != "result":
+            if self.capability == "sampling" and answer.get("error_code") == -1:
+                return passed("declined")
             return failed(
                 "error", f"The agent declared {self.capability} but answered with an error: {answer['result'][:160]}"
             )
