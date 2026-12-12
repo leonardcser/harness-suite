@@ -23,8 +23,12 @@ uv run python -m harness_suite export results/RUN RUN.json
 
 ## Manual release
 
-Run `uv run python -m dev.paired YYYY-MM-DD` from a clean checkout with the
-images prepared. Use a fresh ID and keep the machine idle. Run resource
+Run `uv run python -m dev.paired YYYY-MM-DD --previous results/LAST.json` from a
+clean checkout with the images prepared. Point `--previous` at the last accepted
+export. Use `--new-baseline` instead only after deliberately changing the
+scope and reviewing the coverage difference. The gate verifies the saved cases, tool controls and request verdicts,
+and rejects coverage losses even when the two new runs agree.
+Use a fresh ID and keep the machine idle. Run resource
 benchmarks separately, never during the pair. Both full runs must finish
 with the planned harnesses, no suite errors and matching verdicts. Harness
 failures are findings, not suite errors.

@@ -39,6 +39,13 @@ class Release(unittest.TestCase):
             result=result,
             level="required",
         )
+        if result != "skip":
+            row["artifact"] = "cases/test/chat/none/c/a"
+            folder = path / row["artifact"]
+            (folder / "provider").mkdir(parents=True)
+            (folder / "provider/trace.jsonl").touch()
+            (folder / "launch-0.json").write_text(json.dumps({"termination": "exited"}))
+            (folder / "result.json").write_text(json.dumps([dict(row, artifact=str(folder))]))
         (path / "run.json").write_text(json.dumps(manifest))
         (path / "results.jsonl").write_text(json.dumps(row))
         return paired.subprocess.CompletedProcess(command, paired.report.exit_status([row]))
@@ -57,6 +64,19 @@ class Release(unittest.TestCase):
             paired.main(self.primary.stem)
         self.assertFalse(self.primary.exists())
         self.assertTrue(Path("results/2026-01-01-repeat/results.jsonl").exists())
+
+    def test_coverage_tracks_variants_not_outcomes_or_row_counts(self):
+        row = dict(harness="test", check="c", variant="a", result="fail")
+        paired.check_coverage([row], [dict(row, result="pass")])
+        with self.assertRaisesRegex(SystemExit, "Lost 1"):
+            paired.check_coverage([row], [row, dict(row, result="skip")])
+        with self.assertRaisesRegex(SystemExit, "Lost 1"):
+            paired.check_coverage([row], [dict(row, result="skip"), dict(row, variant="b")])
+
+    def test_measured_result_requires_evidence(self):
+        row = dict(harness="test", api="chat", tools="none", case="c/a", result="pass", check="c")
+        with self.assertRaisesRegex(SystemExit, "Missing evidence"):
+            paired.verify_evidence(Path("."), [row])
 
     def test_suite_errors_block_export(self):
         self.repeat = "error"

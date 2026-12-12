@@ -1,6 +1,7 @@
-"""Run the full suite twice for a manual release: uv run python -m dev.paired YYYY-MM-DD."""
+"""Run the full suite twice and verify the evidence before export."""
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -29,6 +30,40 @@ def full_plan() -> tuple[set[tuple], dict]:
     }, excluded
 
 
+def verify_evidence(directory: Path, rows: list[dict]) -> None:
+    """Check the saved evidence, not just agreement between two reports."""
+    controls = {runner.row_group(r) for r in runner.baseline_rows(rows) if r["result"] == "pass"}
+    cases: dict[Path, list[dict]] = {}
+    for row in rows:
+        path = Path("cases", *runner.row_group(row), row["case"])
+        if "artifact" not in row:
+            if row["result"] not in ("skip", "unsupported"):
+                raise SystemExit(f"Missing evidence for {path}")
+            continue
+        if row["artifact"] != str(path):
+            raise SystemExit(f"Wrong evidence path for {path}")
+        if row.get("uses_tools") and row["case"] != "/".join(runner.BASELINE) and runner.row_group(row) not in controls:
+            raise SystemExit(f"Missing tool control for {path}")
+        cases.setdefault(directory / path, []).append(row)
+    for folder, verdicts in cases.items():
+        saved = json.loads((folder / "result.json").read_text())
+        if saved != [dict(r, artifact=str(folder)) for r in verdicts] or not (folder / "launch-0.json").exists():
+            raise SystemExit(f"Inconsistent case evidence in {folder}")
+        provider = folder / "provider"
+        exchanges = [json.loads(line) for line in (provider / "trace.jsonl").read_text().splitlines()]
+        for number, exchange in enumerate(exchanges, 1):
+            if exchange["number"] != number or not (provider / f"{number:03d}.request.json").is_file():
+                raise SystemExit(f"Missing request evidence in {folder}")
+            launch = folder / f"launch-{exchange['launch']}.json"
+            if not launch.is_file():
+                raise SystemExit(f"Missing launch evidence in {folder}")
+            if exchange["kind"] == "task" and exchange["api"] != json.loads(launch.read_text())["api"]:
+                raise SystemExit(f"Unexpected task API in {folder}")
+        requests = any(e["tokens"] is not None or e["rules"] for e in exchanges)
+        if int(requests) != sum(r["check"] == runner.engine.VALID.id for r in verdicts):
+            raise SystemExit(f"Missing or unexpected request verdict in {folder}")
+
+
 def measure(directory: Path, revision: str, fingerprint: str, expected: set[tuple], excluded: dict) -> dict:
     command = [sys.executable, "-m", "harness_suite", "run", "--check", "all", "--output", str(directory)]
     status = subprocess.run(command).returncode
@@ -55,12 +90,33 @@ def measure(directory: Path, revision: str, fingerprint: str, expected: set[tupl
         or manifest["cases"] != len({key[:4] for key in expected})
     ):
         raise SystemExit(f"Unexpected exclusions or incomplete plan in {directory}. Check images and controls.")
+    verify_evidence(directory, rows)
     if status != report.exit_status(rows):
         raise SystemExit(f"Unexpected exit status in {directory}")
     return {k: v for k, v in manifest.items() if k not in ("started", "finished")}
 
 
-def main(run_id: str) -> None:
+def check_coverage(previous: list[dict], current: list[dict]) -> None:
+    """Do not silently lose a graded variant when recipes or agents change."""
+
+    def measured(rows):
+        graded, skipped = set(), set()
+        for row in rows:
+            key = row["harness"], row["check"], row["variant"]
+            if row["result"] in ("pass", "fail", "gap"):
+                graded.add(key)
+            elif row["result"] == "skip":
+                skipped.add(key)
+        return graded - skipped
+
+    lost = measured(previous) - measured(current)
+    if lost:
+        for key in sorted(lost):
+            print("Lost coverage:", "/".join(key))
+        raise SystemExit(f"Lost {len(lost)} graded variants. Review controls before release.")
+
+
+def main(run_id: str, previous: Path | None = None) -> None:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(-[a-zA-Z0-9-]+)?", run_id):
         raise SystemExit("Use YYYY-MM-DD with an optional -suffix")
     runs = [Path("results") / name for name in (run_id, run_id + "-repeat")]
@@ -76,6 +132,8 @@ def main(run_id: str) -> None:
         raise SystemExit("Suite run manifests differ")
     if compare.main([str(path) for path in runs]):
         raise SystemExit("Verdicts differ. Inspect both runs before release.")
+    if previous:
+        check_coverage(json.loads(previous.read_text())["rows"], runner.load(runs[0])[1])
     if runner.commit() != revision or runner.source_hash() != fingerprint:
         raise SystemExit("Suite source changed before export")
     for directory in runs:
@@ -89,4 +147,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("id")
-    main(parser.parse_args().id)
+    baseline = parser.add_mutually_exclusive_group(required=True)
+    baseline.add_argument("--previous", type=Path, help="last accepted export for coverage comparison")
+    baseline.add_argument("--new-baseline", action="store_true", help="explicitly establish a new coverage baseline")
+    args = parser.parse_args()
+    main(args.id, args.previous)
