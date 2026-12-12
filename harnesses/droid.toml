@@ -29,6 +29,10 @@ json.customModels = [{ displayName = "suite-model", model = "${model}", provider
 [[mcp.bootstrap]]
 name = "ToolSearch"
 arguments = { query = "select:${server}__suite_fixture" }
+# Select the server at startup so discovery completes before ToolSearch.
+[mcp.stdio]
+args = ["--add-tools", "MCP:${server}"]
+
 [[mcp.stdio.files]]
 path = "${home}/.factory/mcp.json"
 json.mcpServers = { "${server}" = { command = "${python}", args = ["${fixture}", "mcp", "${fixture_dir}", "${server}"] } }

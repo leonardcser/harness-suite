@@ -4,7 +4,7 @@ repo = "https://github.com/QwenLM/qwen-code"
 version = "0.29.9"
 command = ["qwen"]
 instructions = ["QWEN.md"]
-input = "stdin"
+input = "argv"
 args = ["--yolo", "--model", "${model}"]
 
 [install]
