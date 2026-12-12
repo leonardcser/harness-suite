@@ -17,7 +17,7 @@ from harness_suite.provider import Exchange
 from harness_suite.results import RECOMMENDED, CheckInfo, gap
 from harness_suite.scenarios.context import FACT, Overflow, ResumeCompacted
 from harness_suite.scenarios.request import TEXTS, Input, Model, Tls
-from harness_suite.scenarios.settings import BrokenFile, Effort
+from harness_suite.scenarios.settings import CHANGED, CONTROL_FILE, BrokenFile, Effort, ReadOnly
 from harness_suite.scenarios.stream import Framing
 from harness_suite.scenarios.tools import RoundTrip
 from harness_suite.script import DONE, PROMPT
@@ -135,6 +135,17 @@ class ToolEvidence(unittest.TestCase):
         run.last.termination = "exited"
         self.assertEqual(scenario.returned(run).result, "fail")
 
+    def test_read_only_tool_omission_requires_a_working_normal_write(self):
+        run = self.run_evidence
+        check = ReadOnly("write", "chat", "native", self.recipe)
+        run.outputs = check.files()
+        run.launches.extend([LaunchRecord(i, termination="exited") for i in (0, 1)])
+        run.served.append(Served(1, 2, [self.call], ["attempt"], track=1))
+        run.exchanges.append(Exchange(2, "chat", 0, SimpleNamespace(tools=[]), "task", launch=1))
+        self.assertEqual(check.kept(run).result, "skip")
+        run.outputs[CONTROL_FILE] = CHANGED.encode()
+        self.assertEqual(check.kept(run).result, "pass")
+
     def test_context_judges_recovery_only_after_a_working_turn(self):
         run = self.run_evidence
         run.launches.append(LaunchRecord(0, termination="exited"))
@@ -144,8 +155,10 @@ class ToolEvidence(unittest.TestCase):
         self.assertEqual(overflow.finishes(run).result, "skip")
 
         result = Result(self.call.id, (Text(marker("fixture")),))
-        large = SimpleNamespace(result_of=lambda call: {result.id: result}.get(call.id), tokens=20_000, everything=FACT)
-        reduced = SimpleNamespace(result_of=lambda call: None, tokens=15_000, everything=FACT)
+        large = SimpleNamespace(
+            result_of=lambda call: {result.id: result}.get(call.id), tokens=20_000, everything=FACT, images=[]
+        )
+        reduced = SimpleNamespace(result_of=lambda call: None, tokens=15_000, everything=FACT, images=[])
         run.fixture.append({"event": "call", "arguments": {"token": "fixture"}})
         run.exchanges.append(Exchange(2, "chat", 0, large, "task"))
         self.assertEqual(overflow.finishes(run).result, "skip")  # No post-stimulus rejection or reduction.
@@ -156,6 +169,10 @@ class ToolEvidence(unittest.TestCase):
             ]
         )
         self.assertEqual(overflow.finishes(run).result, "gap")
+        # A smaller request with text markers alone is not image compaction.
+        images = Overflow("images", "chat", "mcp", self.recipe)
+        self.assertEqual(images.finishes(run).result, "skip")
+        self.assertEqual(images.keeps_fact(run).result, "skip")
         run.last.termination = "request-limit"
         self.assertEqual(overflow.finishes(run).result, "skip")
 

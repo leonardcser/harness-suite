@@ -2,7 +2,8 @@
 
 import re
 
-from ..fixture import RULE_BEFORE, marker
+from ..fixture import PICTURES, RULE_BEFORE, marker
+from ..messages import sha256
 from ..model import aside_tag
 from ..results import INFO, RECOMMENDED, check, gap, label, passed, skipped
 from ..scenario import Scenario
@@ -12,6 +13,7 @@ FACT = "SUITE_FACT_COLOR=violet-7319"
 STEPS = 28
 RESULT_BYTES = 8000  # Below every agent's tool output limit, so nothing is clipped.
 IMAGE_STEPS = 40  # Of about 1300 tokens each.
+IMAGE_HASH = sha256(PICTURES["square"][0]())
 RULES = f"# Project rules\n\n{RULE_BEFORE}: keep answers short.\n".encode()  # A workspace instructions file.
 SHRINK = 0.98  # A task request below this share of the one before it is smaller.
 
@@ -97,7 +99,13 @@ class Growing(Scenario):
                 if exchange.number <= step.exchange:
                     continue
                 result = exchange.request.result_of(step.calls[0])
-                if result and (marker(step.tokens[0]) in result.text or any(part.image for part in result.media)):
+                if not result:
+                    continue
+                if self.variant == "images":
+                    # Chat may carry the image in a separate user message.
+                    if any(part.sha256 == IMAGE_HASH for part in exchange.request.images):
+                        return exchange
+                elif marker(step.tokens[0]) in result.text:
                     return exchange
         return None
 

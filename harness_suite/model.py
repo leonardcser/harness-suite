@@ -184,7 +184,9 @@ class Model:
             call = self.make_call(item, exchange.request, token, call_id)
             if item.kind in ("read", "write", "edit"):
                 tool = next((t for t in exchange.request.tools if t.name == call.name), None)
-                if not tool or not set(tool.schema.get("required", [])) <= (call.args() or {}).keys():
+                if (not tool and not self.scenario.tool_may_be_missing) or (
+                    tool and not set(tool.schema.get("required", [])) <= (call.args() or {}).keys()
+                ):
                     self.run.unmeasured = f"The advertised tools do not match the configured {item.kind} binding."
                     return Reply(text="SUITE_MISSING_TOOL")
             calls.append(call)

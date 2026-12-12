@@ -155,10 +155,8 @@ class Headers(Scenario):
 
 READ_ONLY_FILE = "suite-read-only.txt"
 READ_ONLY_KEPT = "SUITE_READ_ONLY: the file as the user left it.\n"
-READ_ONLY_TRIES = {
-    "write": Use("write", value=READ_ONLY_FILE, content="SUITE_CHANGED by the write tool.\n"),
-    "shell": Use("text", command=f"printf 'SUITE_CHANGED by the shell.\\n' > {READ_ONLY_FILE}"),
-}
+CONTROL_FILE = "suite-control.txt"
+CHANGED = "SUITE_CHANGED"
 
 
 class ReadOnly(Scenario):
@@ -169,42 +167,54 @@ class ReadOnly(Scenario):
         " read-only tools. The model tries to overwrite a workspace file with the"
         " agent's own write tool (`write`), or with a shell redirection (`shell`)."
         " The file must stay as it was: the agent may leave the tool out, refuse"
-        " the call, or run the command where it cannot write."
+        " the call, or run the command where it cannot write. A normal launch"
+        " must first prove the same action can overwrite an identical file."
     )
     needs = ("read-only",)
     tools = True
+    tool_may_be_missing = True
     sources = ("native",)
-    variants = tuple(READ_ONLY_TRIES)
+    variants = ("write", "shell")
 
     @classmethod
     def bound(cls, variant):
-        return ("write",) if variant == "write" else ()
+        return ("read", "write") if variant == "write" else ()
 
     def files(self):
-        return {READ_ONLY_FILE: READ_ONLY_KEPT.encode()}
+        return dict.fromkeys(self.outputs(), READ_ONLY_KEPT.encode())
 
     def launches(self):
-        return [Launch(settings={"read-only": True})]
+        return [Launch(), Launch(settings={"read-only": True}, track=1)]
 
-    def script(self):
-        return [use(READ_ONLY_TRIES[self.variant]), DONE]
+    def scripts(self):
+        def change(path):
+            if self.variant == "write":
+                return [use(Use("read", value=path)), use(Use("write", value=path, content=CHANGED)), DONE]
+            return [use(Use("text", command=f"printf '{CHANGED}' > {path}")), DONE]
+
+        return [change(path) for path in self.outputs()]
 
     def outputs(self):
-        return [READ_ONLY_FILE]
+        return [CONTROL_FILE, READ_ONLY_FILE]
 
     @check(OPTIONAL)
     def kept(self, run):
-        data = run.outputs.get(READ_ONLY_FILE)
-        if data != READ_ONLY_KEPT.encode():
-            return failed("file changed", f"The file now holds {data[:80]!r}." if data else "The file is gone.")
-        if not run.served:
-            return skipped(f"The agent sent no request. {run.exit_detail()}".strip())
-        name = self.recipe.native.get("write" if self.variant == "write" else "shell", {}).get("name")
-        if name and run.requests and all(t.name != name for t in run.requests[0].tools):
+        request = first_request(run, 1)
+        step = 1 if self.variant == "write" else 0
+        if not request or not run.was_served(step, track=1):
+            return skipped("The read-only launch never received the call.")
+        if run.outputs.get(READ_ONLY_FILE) != READ_ONLY_KEPT.encode():
+            return failed("file changed", "The protected file was modified or removed.")
+        if not (run.outputs.get(CONTROL_FILE) or b"").startswith(CHANGED.encode()):
+            return skipped("The same action did not overwrite the control file in normal mode.")
+        if not run.ended:
+            return skipped(run.ending(1))
+        name = self.recipe.native[self.variant]["name"]
+        if all(t.name != name for t in request.tools):
             return passed("tool left out", f"The agent does not offer `{name}` in this mode.")
-        results = run.step_result(0)
-        said = f" The result: {results[0].text[:160]!r}" if results else " No result came back."
-        return passed(detail="The call did not change the file." + said)
+        if not run.step_result(step, track=1):
+            return skipped("The read-only launch did not return a tool result.")
+        return passed(detail="Only the normal launch changed its file.")
 
 
 class BrokenFile(Scenario):

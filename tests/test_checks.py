@@ -462,7 +462,7 @@ class DefectiveAgent(unittest.TestCase):
     def test_overflow_without_images_is_not_measured(self):
         rows = results("context.overflow", "images", "--no-images", source="mcp")
         self.assertEqual(rows["context.overflow"]["result"], "skip", rows)
-        self.assertIn("never filled the window", rows["context.overflow"]["detail"])
+        self.assertIn("first context fixture result", rows["context.overflow"]["detail"])
         self.assertEqual(rows["context.keeps-fact"]["result"], "skip", rows)
 
     def test_cli_defects(self):
