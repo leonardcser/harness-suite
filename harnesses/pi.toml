@@ -1,4 +1,5 @@
 name = "pi"
+image_input = true
 repo = "https://github.com/earendil-works/pi"
 version = "1.9.1"
 command = ["pi"]

@@ -23,6 +23,15 @@ VARIABLES = {
 
 
 class Settings(unittest.TestCase):
+    def test_prompt_flag_stays_with_its_value(self):
+        for name in recipe.available():
+            agent = recipe.load(name)
+            if flag := agent.data.get("prompt_flag"):
+                api = next(iter(agent.apis))
+                options = {"json": True} if agent.supports("json") is True else {}
+                launch = agent.prepare(VARIABLES, api, "none", options, "prompt", True)
+                self.assertEqual(launch.argv[-2:], [flag, "prompt"], name)
+
     def test_settings_merge_into_a_json_file(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder, "agent.toml")

@@ -5,7 +5,19 @@ version = "2.10.0"
 command = ["kimi"]
 instructions = ["AGENTS.md"]
 input = "argv"
-args = ["--prompt"]
+prompt_flag = "--prompt"
+
+[native.read]
+name = "Read"
+arguments = { path = "${path}" }
+
+[native.write]
+name = "Write"
+arguments = { path = "${path}", content = "${content}" }
+
+[native.edit]
+name = "Edit"
+arguments = { path = "${path}", old_string = "${old}", new_string = "${new}" }
 
 [install]
 installer = "https://code.kimi.com/kimi-code/install.sh"

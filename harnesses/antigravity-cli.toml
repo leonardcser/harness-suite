@@ -5,7 +5,19 @@ version = "1.5.29"
 tag_prefix = ""
 command = ["agy"]
 input = "argv"
-args = ["--model", "${model}", "--dangerously-skip-permissions", "--print"]
+args = ["--model", "${model}", "--dangerously-skip-permissions"]
+prompt_flag = "--print"
+
+[settings.normal-mode]
+base_args = ["--model", "${model}"]
+
+[native.read]
+name = "read_file"
+arguments = { Path = "${path}" }
+
+[native.write]
+name = "write_file"
+arguments = { Path = "${path}", Content = "${content}" }
 
 [install]
 command = '''

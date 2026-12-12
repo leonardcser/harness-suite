@@ -1,4 +1,5 @@
 name = "smelt"
+image_input = true
 repo = "https://github.com/leonardcser/smelt"
 version = "0.10.0"
 command = ["smelt"]

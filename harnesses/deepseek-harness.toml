@@ -6,6 +6,18 @@ command = ["dsh"]
 input = "argv"
 args = ["--profile", "headless", "--patch", "${home}/suite-model.yml"]
 
+[native.read]
+name = "read"
+arguments = { file_path = "${path}" }
+
+[native.write]
+name = "write"
+arguments = { file_path = "${path}", content = "${content}" }
+
+[native.edit]
+name = "edit"
+arguments = { file_path = "${path}", old_string = "${old}", new_string = "${new}" }
+
 [[files]]
 path = "${home}/suite-model.yml"
 text = '''

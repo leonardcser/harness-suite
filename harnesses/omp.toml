@@ -1,4 +1,5 @@
 name = "omp"
+image_input = true
 repo = "https://github.com/can1357/oh-my-pi"
 version = "19.5.0"
 command = ["omp"]

@@ -7,6 +7,18 @@ instructions = ["AGENTS.md"]
 input = "argv"
 args = ["run", "--model", "suite/${model}"]
 
+[native.read]
+name = "read"
+arguments = { file_path = "${path}" }
+
+[native.write]
+name = "write"
+arguments = { file_path = "${path}", content = "${content}" }
+
+[native.edit]
+name = "edit"
+arguments = { file_path = "${path}", old_string = "${old}", new_string = "${new}" }
+
 [install]
 command = '''
 case "$$(uname -m)" in x86_64) platform=x64-baseline ;; aarch64) platform=arm64 ;; *) exit 1 ;; esac; \

@@ -26,6 +26,13 @@ updatedAt = "2000-01-01T00:00:00.000Z"
 tokenSource = "manual"
 settings = { provider = "openai-compatible", model = "${model}", apiKey = "suite-placeholder", baseUrl = "${provider_url}/v1" }
 
+[mcp.environment]
+CLINE_MCP_SETTINGS_PATH = "${home}/mcp.json"
+
+[[mcp.stdio.files]]
+path = "${home}/mcp.json"
+json = { mcpServers = { "${server}" = { command = "${python}", args = ["${fixture}", "mcp", "${fixture_dir}", "${server}"] } } }
+
 [native.shell]
 name = "run_commands"
 arguments = { commands = ["${command}"] }

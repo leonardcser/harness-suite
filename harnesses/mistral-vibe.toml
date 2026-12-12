@@ -5,7 +5,23 @@ version = "3.2.3"
 command = ["vibe"]
 instructions = ["AGENTS.md"]
 input = "argv"
-args = ["--auto-approve", "--prompt"]
+args = ["--auto-approve"]
+prompt_flag = "--prompt"
+
+[settings.normal-mode]
+base_args = []
+
+[native.read]
+name = "read_file"
+arguments = { path = "${path}" }
+
+[native.write]
+name = "write_file"
+arguments = { path = "${path}", content = "${content}" }
+
+[native.edit]
+name = "edit"
+arguments = { file_path = "${path}", old_string = "${old}", new_string = "${new}" }
 
 [install]
 command = [

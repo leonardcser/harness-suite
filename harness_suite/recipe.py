@@ -219,6 +219,8 @@ class Recipe:
         files = [(path, json.dumps(t, indent=2) if isinstance(t, dict) else t, mode) for path, t, mode in files]
         mode = data.get("input", "file")
         if mode == "argv":
+            if flag := data.get("prompt_flag"):
+                argv.append(flag)
             argv.append(prompt)
         return Prepared(argv, variables["model"], environment, prompt if mode == "stdin" else None, files)
 

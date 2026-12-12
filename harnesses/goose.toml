@@ -5,7 +5,12 @@ version = "1.63.0"
 command = ["goose"]
 instructions = [".goosehints", "AGENTS.md"]
 input = "argv"
-args = ["run", "--with-builtin", "developer", "--text"]
+args = ["run", "--with-builtin", "developer"]
+prompt_flag = "--text"
+
+[native.write]
+name = "write"
+arguments = { path = "${path}", content = "${content}" }
 
 [install]
 command = '''
@@ -20,6 +25,9 @@ GOOSE_PROVIDER = "openai"
 GOOSE_MODEL = "${model}"
 OPENAI_HOST = "${provider_url}"
 OPENAI_API_KEY = "suite-placeholder"
+
+[mcp.stdio]
+args = ["--with-extension", "${server}:${python} ${fixture} mcp ${fixture_dir} ${server}"]
 
 [native.shell]
 name = "developer__shell"

@@ -6,6 +6,14 @@ instructions = ["AGENTS.md"]
 input = "argv"
 args = ["--provider-profile", "suite", "--model", "${model}", "run"]
 
+[native.read]
+name = "read"
+arguments = { file_path = "${path}", intent = "Read the file" }
+
+[native.write]
+name = "write"
+arguments = { file_path = "${path}", content = "${content}", intent = "Write the file" }
+
 [install]
 command = '''
 arch=$$(uname -m); \
@@ -36,6 +44,15 @@ requires_api_key = true
 [[providers.suite.models]]
 id = "${model}"
 '''
+
+[[mcp.stdio.files]]
+path = "${home}/.jcode/mcp.json"
+json = { mcpServers = { "${server}" = { command = "${python}", args = ["${fixture}", "mcp", "${fixture_dir}", "${server}"] } } }
+
+[mcp.route]
+tool = "mcp"
+find = '\bmcp__(${server})__suite_fixture\b'
+arguments = { action = "call", server = "${route}", tool = "suite_fixture", arguments = "${arguments}", intent = "Run the suite fixture" }
 
 [native.shell]
 name = "bash"

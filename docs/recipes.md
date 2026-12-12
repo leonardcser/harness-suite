@@ -89,6 +89,11 @@ images = "example sends only text to the model"
 A placeholder that fills a whole string keeps its type. `${name_json}` gives the
 JSON form.
 
+For `input = "argv"`, put a flag that consumes the prompt in `prompt_flag`,
+not `args`. It goes immediately before the prompt, after all settings.
+Use `image_input = true` only when the configured model explicitly accepts
+images. Without a claim, a missing image alone is not a failure.
+
 ## Files
 
 - `once`: write on the first launch only.
@@ -99,8 +104,8 @@ JSON files from several layers merge, so each MCP server adds its own entry.
 
 ## MCP
 
-- A transport without a template is unsupported. Say so in `[unsupported]` as
-  `mcp-http` or `mcp-sse`.
+- A missing template means not configured. Use `[unsupported]` entries such as
+  `mcp-http` or `mcp-sse` only when the limitation is established.
 - If the agent defers MCP tools, `[[mcp.bootstrap]]` lists the calls that load
   them.
 - If it hides them behind its own tool, `[mcp.route]` says how to reach a server

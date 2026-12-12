@@ -7,6 +7,17 @@ instructions = ["AGENTS.md"]
 input = "argv"
 args = ["exec", "--skip-permissions-unsafe", "--model", "custom:suite-model-0"]
 
+[settings.normal-mode]
+base_args = ["exec", "--model", "custom:suite-model-0"]
+
+[native.read]
+name = "Read"
+arguments = { file_path = "${path}" }
+
+[native.edit]
+name = "Edit"
+arguments = { file_path = "${path}", old_str = "${old}", new_str = "${new}" }
+
 [install]
 command = '''
 case "$$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) exit 1 ;; esac; \
