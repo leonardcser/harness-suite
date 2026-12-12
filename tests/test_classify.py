@@ -49,6 +49,8 @@ class Classify(unittest.TestCase):
                 False,
                 (*turn("c1", OLDER), {"role": "user", "content": "Describe it."}),
             ),
+            "a quoted prompt with only older results": (False, (*turn("c1", OLDER), PROMPT)),
+            "a quoted prompt with the pending result": (True, (*turn("c2"), PROMPT)),
             "a reminder cannot hide a pending result": (
                 True,
                 (*turn("c2"), {"role": "user", "content": "Stop and produce a handoff summary."}),

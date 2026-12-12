@@ -18,6 +18,7 @@ from harness_suite.results import RECOMMENDED, CheckInfo, gap
 from harness_suite.scenarios.context import FACT, Overflow, ResumeCompacted
 from harness_suite.scenarios.request import TEXTS, Input, Model, Tls
 from harness_suite.scenarios.settings import CHANGED, CONTROL_FILE, BrokenFile, Effort, ReadOnly
+from harness_suite.scenarios.shell import Flood
 from harness_suite.scenarios.stream import Framing
 from harness_suite.scenarios.tools import RoundTrip
 from harness_suite.script import DONE, PROMPT
@@ -146,6 +147,42 @@ class ToolEvidence(unittest.TestCase):
         run.outputs[CONTROL_FILE] = CHANGED.encode()
         self.assertEqual(check.kept(run).result, "pass")
 
+    def test_flood_tail_needs_a_result_after_the_final_write(self):
+        run = self.run_evidence
+        run.launches.append(LaunchRecord(0, termination="exited"))
+        result = Result(self.call.id, (Text(marker("fixture")),))
+        request = SimpleNamespace(result_of=lambda call: result, results=[result])
+        run.exchanges.append(Exchange(2, "chat", 2, request, "task"))
+        check = Flood("failing", "chat", "native", self.recipe)
+        self.assertEqual(check.status(run).result, "skip")
+        run.fixture.append({"event": "end", "token": "fixture", "time": 3})
+        self.assertEqual(check.status(run).result, "skip")
+        run.exchanges[0].started = 4
+        self.assertEqual(check.status(run).result, "gap")
+
+    def test_context_requires_history_after_shrinking(self):
+        run = self.run_evidence
+        run.fixture.append({"event": "call", "arguments": {"token": "fixture"}})
+        run.finished.add(0)
+        result = Result(self.call.id, (Text(marker("fixture")),))
+        large = SimpleNamespace(result_of=lambda call: result, tokens=40_000, everything=FACT)
+        fresh = SimpleNamespace(result_of=lambda call: None, tokens=5_000, everything=FACT)
+        run.exchanges = [
+            Exchange(2, "chat", 0, large, "task"),
+            Exchange(3, "chat", 0, SimpleNamespace(tokens=49_000), "over-window", notes={"task": True}),
+            Exchange(4, "chat", 0, fresh, "task"),
+        ]
+        overflow = Overflow("text", "chat", "native", self.recipe)
+        self.assertEqual(overflow.finishes(run).result, "skip")
+        self.assertEqual(overflow.keeps_fact(run).result, "skip")
+
+        summary = Reply(text="SUITE_AUX_REPLY_1")
+        run.exchanges.insert(2, Exchange(4, "chat", 0, kind="aux", reply=summary))
+        run.exchanges[-1].number = 5
+        fresh.everything += " " + summary.text
+        self.assertEqual(overflow.finishes(run).result, "pass")
+        self.assertEqual(overflow.keeps_fact(run).result, "pass")
+
     def test_context_judges_recovery_only_after_a_working_turn(self):
         run = self.run_evidence
         run.launches.append(LaunchRecord(0, termination="exited"))
@@ -158,7 +195,7 @@ class ToolEvidence(unittest.TestCase):
         large = SimpleNamespace(
             result_of=lambda call: {result.id: result}.get(call.id), tokens=20_000, everything=FACT, images=[]
         )
-        reduced = SimpleNamespace(result_of=lambda call: None, tokens=15_000, everything=FACT, images=[])
+        reduced = SimpleNamespace(result_of=large.result_of, tokens=15_000, everything=FACT, images=[])
         run.fixture.append({"event": "call", "arguments": {"token": "fixture"}})
         run.exchanges.append(Exchange(2, "chat", 0, large, "task"))
         self.assertEqual(overflow.finishes(run).result, "skip")  # No post-stimulus rejection or reduction.

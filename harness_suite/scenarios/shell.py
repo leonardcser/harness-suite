@@ -197,9 +197,14 @@ class Flood(Command):
         result, token = self.result(run), self.token(run)
         if result is None:
             return gap("no result", f"The output never reached the model. {run.exit_detail()}".strip(), absent=True)
-        if f"SUITE_FLOOD_ERROR_{token}" not in result.text:
-            return gap("lost the last line", f"The model got {len(result.text.encode()):,} bytes.")
-        return passed()
+        if f"SUITE_FLOOD_ERROR_{token}" in result.text:
+            return passed()
+        end = run.fixture_events("end", token)
+        if not end or not any(
+            run.clock(end[0]["time"]) <= e.started and result in e.request.results for e in run.tasks
+        ):
+            return skipped("No result after the command printed its last line.")
+        return gap("lost the last line", f"The model got {len(result.text.encode()):,} bytes.")
 
 
 LONG_COMMAND = 200_000  # Characters: over Linux's 128 KB limit on one argument.

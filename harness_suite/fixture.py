@@ -830,6 +830,8 @@ def run(directory: Path, arguments: str) -> int:
             # so that it comes after the flood in any agent: an agent reads
             # stdout and stderr at once, in an order no one controls.
             out.write(f"SUITE_FLOOD_ERROR_{token}: the build failed\n")
+            out.flush()
+            log(directory, {"event": "end", "token": token})
             return 3
         return 0
     if kind == "long":

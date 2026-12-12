@@ -36,22 +36,37 @@ def summaries(run, launch: int | None = None) -> list:
     return found
 
 
+def carries_history(run, exchange, summaries_used) -> bool:
+    """A fresh copy of the prompt can be smaller too. Look for an earlier
+    fixture call, its result, or a summary the model actually sent."""
+    text = exchange.request.everything
+    for step in reversed(run.served):
+        if step.exchange >= exchange.number:
+            continue
+        if any(token in text for token in step.tokens) or any(exchange.request.result_of(c) for c in step.calls):
+            return True
+    return any(n < exchange.number and re.search(re.escape(tag) + r"(?!\d)", text) for n, tag in summaries_used.items())
+
+
 def reductions(run, launch: int | None = None) -> list:
     """Task requests smaller than the task request before them: by more than
     2%, or by any amount after a rejected request or a summary. With
     `launch`, only within that launch."""
     found, before, reset = [], None, False
-    used = {e.number for e in summaries(run, launch)}
+    used = {e.number: aside_tag(e.reply.text) for e in summaries(run, launch)}
     for exchange in run.exchanges:
         if launch is not None and exchange.launch != launch:
             continue
-        if exchange.kind == "over-window" or exchange.number in used:
+        if exchange.kind == "over-window" and exchange.notes.get("task") and exchange.request:
+            before, reset = exchange.request.tokens, True
+        if exchange.number in used:
             reset = True
         if exchange.kind != "task":
             continue
         tokens = exchange.request.tokens
         if before is not None and (tokens < before * SHRINK or (reset and tokens < before)):
-            found.append(exchange)
+            if carries_history(run, exchange, used):
+                found.append(exchange)
         before, reset = tokens, False
     return found
 
@@ -115,9 +130,6 @@ class Growing(Scenario):
             return []
         return [e for e in reductions(run, launch) if e.number > stimulus.number]
 
-    def unshrunk(self, run):
-        return skipped(never_full(run, self.window) if run.finished_script else "The context never shrank.")
-
 
 class Overflow(Growing):
     id = "context.overflow"
@@ -142,8 +154,11 @@ class Overflow(Growing):
         rejected = sum(
             e.kind == "over-window" and e.notes.get("task", False) and e.number > stimulus.number for e in run.exchanges
         )
-        if not rejected and not self.compacted(run):
-            return skipped(never_full(run, self.window))
+        if not self.compacted(run):
+            if run.finished_script:
+                return skipped("No smaller request showed a link to the earlier conversation.")
+            if not rejected:
+                return skipped(never_full(run, self.window))
         if not run.finished_script:
             if not run.launches or run.last.termination != "exited":
                 return skipped("The run ended before recovery could be measured. " + run.ending(0))
@@ -191,7 +206,7 @@ class Overflow(Growing):
     def retained(self, run, text, description):
         reduced = self.compacted(run)
         if not reduced:
-            return self.unshrunk(run)
+            return skipped("No smaller request showed a link to the earlier conversation.")
         if any(text not in e.request.everything for e in run.tasks if e.number >= reduced[0].number):
             return gap("lost", f"A request at or after context reduction does not hold {description}.")
         return passed()

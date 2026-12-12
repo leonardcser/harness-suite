@@ -97,12 +97,6 @@ class Model:
         last = request.last
         if last is None:
             return False, "no messages"
-        if last.role == "user":
-            # Only planted markers identify a prompt or a checkpoint.
-            if TASK in last.text:
-                return True, "the task prompt"
-            if AUX in last.text:
-                return True, "a checkpoint with a summary"
         # The model's reply broke off, and the agent keeps what came and asks
         # the model to go on: with the kept text last, or with a message after it.
         if track.cut and any(
@@ -119,6 +113,14 @@ class Model:
         results = {result.id for result in last.of(Result)}
         if track.pending and any(answers(result, track.pending, request) for result in last.of(Result)):
             return True, "results of the pending calls"
+        if TASK in last.text:
+            # A side request may append a copy of the prompt to older
+            # history while the current tool call is still outstanding.
+            if track.pending and any(m is not last and TASK in m.text for m in request.messages):
+                return False, "repeated prompt without the pending result"
+            return True, "the task prompt"
+        if AUX in last.text:
+            return True, "a checkpoint with a summary"
         if results & self.issued and not last.text.strip():
             return True, "earlier results, no new text"
         return False, "other"
