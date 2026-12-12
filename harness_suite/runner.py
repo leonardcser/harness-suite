@@ -5,6 +5,7 @@ import json
 import subprocess
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 from . import engine, limits, live
@@ -144,6 +145,20 @@ def sandboxes(recipes: list[Recipe], host: bool, commands: dict) -> dict:
     return found
 
 
+def in_turns(cases: list[Scenario]) -> list[Scenario]:
+    """The longest cases first, so that none runs alone at the end. Among
+    cases of one length, agents take turns: cases that start together then
+    mix agents, and one heavy agent cannot fill the memory before
+    `limits.wait_for_room` sees its cases grow."""
+    turns = Counter()
+
+    def order(case: Scenario) -> tuple[float, int]:
+        turns[case.timeout, case.recipe.name] += 1
+        return -case.timeout, turns[case.timeout, case.recipe.name]
+
+    return sorted(cases, key=order)
+
+
 def case_group(case: Scenario) -> tuple[str, str, str]:
     return case.recipe.name, case.api, case.source
 
@@ -252,8 +267,7 @@ def run(
     groups = {(name, *way) for name, way in homes.items()} | {case_group(c) for c in cases if c.uses_tools(c.variant)}
     baselines = [control(BASELINE, named[name], (api, source)) for name, api, source in sorted(groups)]
     controls = {(c.id, c.variant, *case_group(c)) for c in [*prompts, *baselines]}
-    # The longest cases first, so that none runs alone at the end.
-    rest = sorted((c for c in cases if (c.id, c.variant, *case_group(c)) not in controls), key=lambda c: -c.timeout)
+    rest = in_turns([c for c in cases if (c.id, c.variant, *case_group(c)) not in controls])
     manifest = {
         "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "commit": commit(),
