@@ -207,7 +207,9 @@ class Mcp:
         return "mcp__" if flag("--mcp-flat-names") else f"mcp__{self.name}__"
 
     def offered(self) -> list[dict]:
-        if not self.started or not self.alive():
+        # A client that dies on a lost connection must not silently reconnect
+        # if the server exited before the next model request.
+        if not self.started or (not self.alive() and not flag("--mcp-exit-on-death")):
             self.start()
         found = []
         for tool in self.tools:
