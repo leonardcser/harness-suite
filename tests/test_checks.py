@@ -17,6 +17,7 @@ from harness_suite.sandbox import Host
 from harness_suite.scenarios import all_checks, all_scenarios
 
 FAKE = Path(__file__).with_name("fake_harness.py")
+FAKE_JOBS = min(4, limits.jobs())
 
 
 def fake(*defects: str) -> recipe.Recipe:
@@ -242,7 +243,9 @@ class EveryCase(unittest.TestCase):
     def setUpClass(cls):
         scenarios = list(dict.fromkeys(scenario for _, scenario in all_checks()))
         cls.rows = []
-        with tempfile.TemporaryDirectory() as folder:
+        # Shared CI hosts can report continuous CPU pressure from unrelated jobs.
+        # Bound fake clients locally instead of waiting for the whole host to idle.
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(limits, "cpu_pressure", return_value=0):
             for api, source in itertools.product(recipe.APIS, ("mcp", "native")):
                 cls.rows += runner.run(
                     Path(folder, f"{api}-{source}"),
@@ -251,7 +254,7 @@ class EveryCase(unittest.TestCase):
                     apis=[api],
                     sources=[source],
                     host=True,
-                    jobs=limits.jobs(),
+                    jobs=FAKE_JOBS,
                 )
 
     def test_nothing_fails(self):
@@ -293,8 +296,8 @@ class IdleAgent(unittest.TestCase):
                 data["command"] = command
                 idle = recipe.Recipe(clean.path, data)
                 cases, _, _ = runner.plan([idle], scenarios)
-                batch = runner.Batch(Path(folder), runner.sandboxes([idle], True, {}), limits.jobs(), len(cases))
-                with redirect_stdout(io.StringIO()):
+                batch = runner.Batch(Path(folder), runner.sandboxes([idle], True, {}), FAKE_JOBS, len(cases))
+                with redirect_stdout(io.StringIO()), mock.patch.object(limits, "cpu_pressure", return_value=0):
                     rows = batch.run(cases)
                 batch.close()
                 self.assertTrue(rows)
@@ -388,7 +391,7 @@ class DefectiveAgent(unittest.TestCase):
             options = dict(options)
             return outcome(options.pop("via", check), variant, *defects, check=check, **options)
 
-        with ThreadPoolExecutor(limits.jobs()) as pool:
+        with ThreadPoolExecutor(FAKE_JOBS) as pool:
             rows = dict(zip(DEFECTS, pool.map(caught, DEFECTS), strict=True))
         for check, (_, _, result, summary, _) in DEFECTS.items():
             with self.subTest(check):
