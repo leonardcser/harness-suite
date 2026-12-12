@@ -31,9 +31,10 @@ CALL = {
 INITIALIZED = {"jsonrpc": "2.0", "method": "notifications/initialized"}
 
 
-def serving(test: unittest.TestCase, transport: str, name: str = "alpha") -> str:
+def serving(test: unittest.TestCase, transport: str, name: str = "alpha", **profile) -> str:
     """Start the fixture's server over `transport`; its base URL."""
-    folder = Path(tempfile.mkdtemp())
+    folder = Path(test.enterContext(tempfile.TemporaryDirectory()))
+    (folder / "servers.json").write_text(json.dumps({name: profile}))
     process = subprocess.Popen([sys.executable, fixture.__file__, transport, str(folder), name])
     test.addCleanup(process.wait)
     test.addCleanup(process.kill)
@@ -90,6 +91,23 @@ class Streamable(unittest.TestCase):
         call = {**CALL, "params": {"name": "suite_fixture", "arguments": ["echo"]}}
         _, _, body = post(self.url, call, session)
         self.assertEqual(data(body)[-1]["error"]["code"], -32602)
+
+    def test_reconnecting_clients_can_initialize_independent_sessions(self):
+        first, second = self.open(), self.open()
+        self.assertNotEqual(first, second)
+        self.assertEqual(post(self.url, LIST, first)[0], 200)
+        request = Request(self.url, method="DELETE", headers={"Mcp-Session-Id": first})
+        urlopen(request, timeout=10).close()
+        self.assertEqual(post(self.url, LIST, first)[0], 404)
+        self.assertEqual(post(self.url, CALL, second)[0], 200)
+
+    def test_expiry_invalidates_only_the_calling_session_once(self):
+        self.url = serving(self, "http", forget_after=1) + "/mcp"
+        first, second = self.open(), self.open()
+        self.assertEqual(post(self.url, [LIST, CALL], first)[0], 200)
+        self.assertEqual(post(self.url, LIST, first)[0], 404)
+        self.assertEqual(post(self.url, CALL, second)[0], 200)
+        self.assertEqual(post(self.url, LIST, second)[0], 200)
 
     def test_requests_without_the_session_are_refused(self):
         self.assertEqual(post(self.url, LIST)[0], 400, "before initialize")

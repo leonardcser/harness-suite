@@ -594,9 +594,11 @@ class Streamable(BaseHTTPRequestHandler):
     back on each later request."""
 
     server_version = "suite-fixture"
+    root: Server  # Server-wide log and fault counter.
+    sessions: dict[str, tuple[Server, list[queue.Queue]]]
+    session: str
     mcp: Server
-    session: str | None = None
-    streams: list = []  # Queues of the open GET streams.
+    streams: list[queue.Queue]
 
     def log_message(self, *args) -> None:
         pass
@@ -611,9 +613,11 @@ class Streamable(BaseHTTPRequestHandler):
     def known(self) -> bool:
         """Whether the request may go on: it carries the session's ID."""
         given = self.headers.get("Mcp-Session-Id")
-        if given is not None and given == type(self).session:
+        if given and (state := self.sessions.get(given)):
+            self.session = given
+            self.mcp, self.streams = state
             return True
-        self.mcp.log({"event": "http-refused", "session": given})
+        self.root.log({"event": "http-refused", "session": given})
         self.reply(404 if given else 400, b'{"error": "unknown or missing Mcp-Session-Id"}')
         return False
 
@@ -624,9 +628,16 @@ class Streamable(BaseHTTPRequestHandler):
             return self.reply(400, b'{"error": "not JSON"}')
         messages = [m for m in (body if isinstance(body, list) else [body]) if isinstance(m, dict)]
         opening = any(m.get("method") == "initialize" for m in messages)
-        if not opening and not self.known():
+        if opening:
+            # Clients can reconnect concurrently, even with the same RPC IDs.
+            # Keep their routes, streams and negotiated capabilities separate.
+            self.session = uuid.uuid4().hex
+            streams = []
+            self.mcp = Server(self.root.directory, self.root.name, out=lambda value: [q.put(value) for q in streams])
+            self.sessions[self.session] = self.mcp, streams
+        elif not self.known():
             return None
-        asked = [m["id"] for m in messages if "method" in m and "id" in m]
+        asked = {m["id"]: m["method"] for m in messages if "method" in m and "id" in m}
         if not asked:
             for message in messages:
                 self.mcp.handle(message)
@@ -635,16 +646,11 @@ class Streamable(BaseHTTPRequestHandler):
         for id in asked:
             self.mcp.routes[id] = inbox.put
         try:
-            if opening:
-                type(self).session = uuid.uuid4().hex
-            headers = {"Mcp-Session-Id": type(self).session}
+            headers = {"Mcp-Session-Id": self.session}
             for message in messages:
                 self.mcp.handle(message)
-            if any(m.get("method") == "tools/call" for m in messages):
-                self.stream(inbox, set(asked), headers)
-                if self.mcp.calls == self.mcp.profile["forget_after"]:
-                    self.mcp.log({"event": "http-session-forgotten"})
-                    type(self).session = None
+            if "tools/call" in asked.values():
+                self.stream(inbox, asked.copy(), headers)
                 return None
             answers = []
             while len(answers) < len(asked):
@@ -657,7 +663,7 @@ class Streamable(BaseHTTPRequestHandler):
             for id in asked:
                 self.mcp.routes.pop(id, None)
 
-    def stream(self, inbox: queue.Queue, open_ids: set, headers: dict) -> None:
+    def stream(self, inbox: queue.Queue, open_ids: dict, headers: dict) -> None:
         self.send_response(200)
         for key, value in {"Content-Type": "text/event-stream", "Cache-Control": "no-cache", **headers}.items():
             self.send_header(key, value)
@@ -665,8 +671,13 @@ class Streamable(BaseHTTPRequestHandler):
         self.end_headers()
         while open_ids:
             message = inbox.get(timeout=600)
-            if "method" not in message:
-                open_ids.discard(message.get("id"))
+            if "method" not in message and open_ids.pop(message.get("id"), None) == "tools/call":
+                # Expire before the client can act on the final event.
+                with self.root.lock:
+                    self.root.calls += 1
+                    if self.root.calls == self.root.profile["forget_after"]:
+                        self.sessions.pop(self.session, None)
+                        self.root.log({"event": "http-session-forgotten"})
             try:
                 self.wfile.write(event(message))
                 self.wfile.flush()
@@ -691,7 +702,7 @@ class Streamable(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         if self.known():
             self.mcp.log({"event": "http-session-end"})
-            type(self).session = None
+            self.sessions.pop(self.session, None)
             self.reply(200)
 
 
@@ -775,8 +786,11 @@ def follow(handler: BaseHTTPRequestHandler, inbox: queue.Queue, name: str | None
 def serve_http(directory: Path, name: str, transport: str) -> None:
     """Serve one MCP server over HTTP until the suite stops the process."""
     handler = type("Handler", (Streamable if transport == "http" else Sse,), {})
-    handler.mcp = Server(directory, name, out=lambda value: [inbox.put(value) for inbox in handler.streams])
-    handler.streams, handler.sessions = [], {}
+    handler.sessions = {}
+    if transport == "http":
+        handler.root = Server(directory, name)
+    else:
+        handler.mcp = Server(directory, name)
     http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     http.daemon_threads = True
     port = directory / f"{name}.port"
