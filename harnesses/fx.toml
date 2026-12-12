@@ -50,7 +50,7 @@ json = { mcpServers = { "${server}" = { type = "http", url = "${server_url}" } }
 
 [native.shell]
 name = "shell"
-arguments = { action = "run", command = "${command}" }
+arguments = { action = "run", command = "${command}", yield_time_ms = 300000 }
 [native.read]
 name = "read_file"
 arguments = { path = "${path}" }
