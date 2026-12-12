@@ -20,6 +20,11 @@ ASK_SUMMARY = re.compile(
     r"\b(?:summary|checkpoint|handoff|compaction))",
     re.IGNORECASE,
 )
+# A title request can repeat the user's task verbatim under a different system instruction.
+ASK_TITLE = re.compile(
+    r"^\s*(?:you (?:will|must|should) )?(?:generate|write|create|return) (?:a )?(?:short |concise )?title\b",
+    re.IGNORECASE,
+)
 # A turn that reuses the conversation for something else, such as the
 # session's title, and says the tools are off for it.
 ASK_ASIDE = re.compile(
@@ -103,6 +108,8 @@ class Model:
                 return False, "no tools"
             if request.parameters.get("tool_choice") in ("none", {"type": "none"}):
                 return False, "tool_choice none"
+        if not request.tools and ASK_TITLE.match(request.system):
+            return False, "asks for a title"
         last = request.last
         if last is None:
             return False, "no messages"

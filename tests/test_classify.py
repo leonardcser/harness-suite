@@ -88,6 +88,19 @@ class Classify(unittest.TestCase):
     def test_no_tools_is_a_side_request(self):
         self.assertFalse(self.task(tools=[]))
 
+    def test_title_and_text_task_can_share_the_user_prompt(self):
+        scenario = find("stream.ended-early")[0]("error", "chat", "none", fake())
+        model = Model(scenario, Run("error", "chat", "none"), {})
+        for instruction, task in [
+            ("You will generate a short title for the conversation.", False),
+            ("Answer the user. Do not generate a title.", True),
+            ("You are a coding assistant.", True),
+        ]:
+            with self.subTest(instruction):
+                system = {"role": "system", "content": instruction}
+                request = chat.parse({"model": "suite-model", "messages": [system, PROMPT]}, {}, {})
+                self.assertEqual(model.classify(request, model.tracks[0])[0], task)
+
 
 if __name__ == "__main__":
     unittest.main()
