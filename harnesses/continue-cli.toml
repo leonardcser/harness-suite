@@ -1,0 +1,47 @@
+name = "continue-cli"
+title = "Continue CLI"
+repo = "https://github.com/continuedev/continue"
+version = "1.5.47"
+command = ["cn"]
+input = "argv"
+args = ["--auto", "-p"]
+
+[install]
+command = ["apt-get update && apt-get install -y --no-install-recommends nodejs npm && rm -rf /var/lib/apt/lists/*", "npm install --no-audit --no-fund -g @continuedev/cli@${version} && npm cache clean --force"]
+
+[apis.chat]
+
+[[files]]
+path = "${home}/.continue/config.yaml"
+text = '''
+name: Suite
+version: 1.0.0
+schema: v1
+models:
+  - name: Suite
+    provider: openai
+    model: ${model_json}
+    apiBase: ${provider_url}/v1
+    apiKey: suite-placeholder
+    capabilities: [tool_use]
+'''
+
+[native.shell]
+name = "Bash"
+arguments = { command = "${command}" }
+[native.read]
+name = "Read"
+arguments = { filepath = "${path}" }
+[native.write]
+name = "Write"
+arguments = { filepath = "${path}", content = "${content}" }
+[native.edit]
+name = "Edit"
+arguments = { file_path = "${path}", old_string = "${old}", new_string = "${new}" }
+
+[settings.read-only]
+base_args = ["--readonly", "-p"]
+[settings.normal-mode]
+base_args = ["-p"]
+[settings.continue]
+args = ["--resume"]

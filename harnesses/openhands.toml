@@ -1,0 +1,41 @@
+name = "openhands"
+title = "OpenHands CLI"
+repo = "https://github.com/OpenHands/OpenHands-CLI"
+version = "1.16.0"
+tag_prefix = ""
+command = ["openhands"]
+input = "argv"
+args = ["--override-with-envs", "--headless"]
+prompt_flag = "-t"
+
+[install]
+command = '''
+apt-get update && apt-get install -y --no-install-recommends python3-venv && rm -rf /var/lib/apt/lists/* && \
+python3 -m venv /tmp/installer && /tmp/installer/bin/pip install --no-cache-dir uv==0.13.13 && \
+export UV_PYTHON_INSTALL_DIR=/opt/python && /tmp/installer/bin/uv venv --python 3.12 /opt/openhands && \
+/tmp/installer/bin/uv pip install --no-cache --python /opt/openhands/bin/python openhands==${version} authlib==1.9.11 && \
+ln -s /opt/openhands/bin/openhands /usr/local/bin/openhands && rm -rf /tmp/installer
+'''
+
+[apis.chat]
+
+[environment]
+LLM_MODEL = "openai/${model}"
+LLM_BASE_URL = "${provider_url}/v1"
+LLM_API_KEY = "suite-placeholder"
+
+[native.shell]
+name = "terminal"
+arguments = { command = "${command}", security_risk = "LOW" }
+[native.read]
+name = "file_editor"
+arguments = { command = "view", path = "${path}", security_risk = "LOW" }
+[native.write]
+name = "file_editor"
+arguments = { command = "create", path = "${path}", file_text = "${content}", security_risk = "LOW" }
+[native.edit]
+name = "file_editor"
+arguments = { command = "str_replace", path = "${path}", old_str = "${old}", new_str = "${new}", security_risk = "LOW" }
+
+[settings.json]
+args = ["--json"]

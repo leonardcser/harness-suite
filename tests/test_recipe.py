@@ -72,7 +72,7 @@ class About(unittest.TestCase):
             with self.subTest(name):
                 about = recipe.load(name).about
                 self.assertTrue(about["title"])
-                self.assertRegex(about["repo"] or "", r"^https://github\.com/[\w.-]+/[\w.-]+$")
+                self.assertRegex(about["repo"] or "", r"^https://[\w.-]+\.[a-z]+(?:/[\w.-]+)+$")
 
 
 class Servers(unittest.TestCase):

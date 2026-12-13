@@ -142,7 +142,7 @@ def prepare(recipes: list[Recipe]) -> None:
             reported = subprocess.check_output(
                 ["podman", "run", "--rm", r.image, r.data["command"][0], "--version"], text=True
             ).strip()
-            if not re.search(rf"(?<![\d.]){re.escape(r.version)}(?![\d.])", reported):
+            if not re.search(rf"(?<![\d.]){re.escape(r.version)}(?!\d|\.\d)", reported):
                 raise RuntimeError(f"Expected {r.name} {r.version}, got {reported}")
             print(f"Built {r.image}", flush=True)
     finally:

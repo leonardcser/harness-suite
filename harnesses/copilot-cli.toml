@@ -1,0 +1,54 @@
+name = "copilot-cli"
+title = "GitHub Copilot CLI"
+repo = "https://github.com/github/copilot-cli"
+version = "1.0.125"
+command = ["copilot"]
+instructions = ["AGENTS.md", ".github/copilot-instructions.md"]
+input = "argv"
+args = ["--no-auto-update", "--allow-all", "--silent"]
+prompt_flag = "-p"
+
+[install]
+command = '''
+curl -fsSL "https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-${version}.tgz" | tar -xz -C /usr/local/bin --strip-components=1 package/copilot && chmod 755 /usr/local/bin/copilot
+'''
+
+[apis.chat.variables]
+provider = "openai"
+wire = "completions"
+base = "${provider_url}/v1"
+[apis.responses.variables]
+provider = "openai"
+wire = "responses"
+base = "${provider_url}/v1"
+[apis.anthropic.variables]
+provider = "anthropic"
+wire = "completions"
+base = "${provider_url}"
+
+[environment]
+COPILOT_PROVIDER_TYPE = "${provider}"
+COPILOT_PROVIDER_WIRE_API = "${wire}"
+COPILOT_PROVIDER_BASE_URL = "${base}"
+COPILOT_PROVIDER_API_KEY = "suite-placeholder"
+COPILOT_MODEL = "${model}"
+
+[native.shell]
+name = "bash"
+arguments = { command = "${command}", description = "Run command" }
+[native.read]
+name = "view"
+arguments = { path = "${path}" }
+[native.write]
+name = "create"
+arguments = { path = "${path}", file_text = "${content}" }
+[native.edit]
+name = "edit"
+arguments = { path = "${path}", old_str = "${old}", new_str = "${new}" }
+
+[settings.normal-mode]
+base_args = ["--no-auto-update", "--silent"]
+[settings.continue]
+args = ["--continue"]
+[settings.json]
+args = ["--output-format", "json"]

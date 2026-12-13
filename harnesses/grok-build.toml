@@ -1,0 +1,59 @@
+name = "grok-build"
+title = "Grok Build"
+repo = "https://github.com/xai-org/grok-build"
+version = "1.0.112"
+command = ["grok"]
+input = "argv"
+prompt_flag = "-p"
+args = ["--always-approve", "--model", "suite"]
+instructions = ["AGENTS.md"]
+
+[install]
+command = '''
+curl -fsSL "https://x.ai/cli/grok-${version}-linux-x86_64" -o /usr/local/bin/grok && \
+echo 'ceafd11e39f97a608b7ff467bc7830a4f2102ae5ca2465445f032c12e2233145  /usr/local/bin/grok' | sha256sum -c - && \
+chmod 755 /usr/local/bin/grok
+'''
+
+[environment]
+GROK_DISABLE_AUTOUPDATER = "1"
+
+[apis.chat.variables]
+backend = "chat_completions"
+[apis.responses.variables]
+backend = "responses"
+[apis.anthropic.variables]
+backend = "messages"
+
+[[files]]
+path = "${home}/.grok/config.toml"
+text = '''
+[model.suite]
+model = "${model}"
+base_url = "${provider_url}/v1"
+api_backend = "${backend}"
+api_key = "suite-placeholder"
+context_window = ${context_window}
+'''
+
+[native.shell]
+name = "run_terminal_command"
+arguments = { command = "${command}", description = "Run command" }
+[native.read]
+name = "read_file"
+arguments = { target_file = "${path}" }
+[native.write]
+name = "write"
+arguments = { file_path = "${path}", content = "${content}" }
+[native.edit]
+name = "search_replace"
+arguments = { file_path = "${path}", old_string = "${old}", new_string = "${new}" }
+
+[settings.normal-mode]
+base_args = ["--model", "suite"]
+[settings.read-only]
+base_args = ["--model", "suite", "--permission-mode", "plan"]
+[settings.json]
+args = ["--output-format", "json"]
+[settings.continue]
+args = ["--resume"]
