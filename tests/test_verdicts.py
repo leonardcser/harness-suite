@@ -61,11 +61,11 @@ class RequestEvidence(unittest.TestCase):
     def test_model_probe_ignores_auxiliary_requests_but_not_wrong_task_models(self):
         scenario = Model("plain", "chat", "none", self.recipe)
 
-        def exchange(model, text):
+        def exchange(model, text, kind="task"):
             last = SimpleNamespace(role="user", text=text)
-            return SimpleNamespace(request=SimpleNamespace(model=model, last=last))
+            return SimpleNamespace(kind=kind, request=SimpleNamespace(model=model, last=last))
 
-        aux = exchange("aux-model", "Make a title")
+        aux = exchange("aux-model", PROMPT, "aux")
         right = exchange("suite-model", PROMPT)
         wrong = exchange("different-model", PROMPT)
         run = SimpleNamespace(exchanges=[aux], exit_detail=lambda: "")

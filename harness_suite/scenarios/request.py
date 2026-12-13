@@ -30,11 +30,15 @@ class Model(Scenario):
 
     @check(REQUIRED)
     def exact(self, run):
-        # Model routing can classify a real task sent to the wrong model as auxiliary.
+        # Side requests can quote the entire prompt. Task routing is independent of the model ID.
         models = {
             e.request.model
             for e in run.exchanges
-            if e.request and (last := e.request.last) and last.role == "user" and PROMPT in last.text
+            if e.kind == "task"
+            and e.request
+            and (last := e.request.last)
+            and last.role == "user"
+            and PROMPT in last.text
         }
         if not models:
             return skipped(f"No request carried the probe prompt. {run.exit_detail()}".strip())
