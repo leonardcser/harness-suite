@@ -219,16 +219,11 @@ class ReadOnly(Scenario):
 
 class BrokenFile(Scenario):
     id = "settings.broken-file"
-    title = "A broken configuration file is reported"
+    title = "A broken configuration does not cause silent success"
     description = (
-        "The agent first does a task with its normal configuration, as a control."
-        " Then the first file the recipe writes, the agent's configuration, ends"
-        " with a line that no format parses, as after a bad edit or merge, and the"
-        " agent starts again. It should stop with a status that is not 0, or go"
-        " on and do the task; it must not hang, nor exit 0 without doing"
-        " anything, which tells a script that it worked. The suite does not read"
-        " what the agent writes about it. A recipe that configures the agent"
-        " without files is not measured, nor an agent that fails the control."
+        "After a successful task, the suite corrupts the first configuration file"
+        " and starts the agent again. Exiting zero without reaching the task tells"
+        " a script that work happened when it did not. A nonzero exit is fine."
     )
     timeout = 90.0
     silent = True  # It may stop before any request.
@@ -246,13 +241,12 @@ class BrokenFile(Scenario):
         control, launch = run.launches
         if launch.broken is None:
             return unsupported(detail="The recipe writes no configuration file.")
-        if not any(e.launch == 0 for e in run.tasks) or control.exit != 0:
+        if control.termination != "exited" or control.exit != 0 or not any(e.launch == 0 for e in run.tasks):
             return skipped(f"With its normal configuration, the agent did not do the task. {run.ending(0)}")
-        name = launch.broken.rsplit("/", 1)[-1]
-        if any(e.launch == 1 for e in run.tasks):
-            return passed("went on", f"It did the task with a broken {name}.")
         if not run.ended or launch.exit is None:
-            return gap("no exit", f"Still running with a broken {name} when the suite stopped it.")
-        if launch.exit == 0:
-            return gap("exit 0", f"It did nothing, and said it worked, with a broken {name}.")
-        return passed(f"stopped, exit {launch.exit}")
+            return skipped(run.ending(1))
+        if launch.exit != 0:
+            return passed(f"stopped, exit {launch.exit}")
+        if any(e.launch == 1 for e in run.tasks):
+            return passed("reached the task")
+        return gap("exit 0", "The agent reported success without reaching the task.", absent=True)

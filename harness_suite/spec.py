@@ -7,50 +7,32 @@ from pathlib import Path
 PATH = Path(__file__).resolve().parent.parent / "SPEC.md"
 AREA = re.compile(r"^## (\d+)\. (.+)$")
 SECTION = re.compile(r"^### (\d+\.\d+) (.+)$")
-ITEM = re.compile(r"^- \[([ x-])\] (.*)$")
-CHECK = re.compile(r"^`([a-z0-9.-]+)` ")
-STATUS = {"x": "done", " ": "planned", "-": "out of scope"}
+CHECK = re.compile(r"`([a-z0-9.-]+)`")
 
 
 def tree(path: Path = PATH) -> list[dict]:
-    """[{number, title, intro, sections: [{number, title, cases: [...]}]}]. A
-    case is {status, check} when measured, else {status, text}. Cases before an
-    area's first section go in a section with no title."""
+    """Read the numbered outline. Only lines starting with a check ID list checks."""
     areas: list[dict] = []
-    item: dict | None = None
     for line in path.read_text().splitlines():
         if found := AREA.match(line):
             areas.append({"number": found[1], "title": found[2], "intro": "", "sections": []})
-            item = None
-        elif line.startswith("## "):
-            break  # The notes after the numbered areas.
         elif not areas:
             continue
+        elif line.startswith("## "):
+            break
         elif found := SECTION.match(line):
             areas[-1]["sections"].append({"number": found[1], "title": found[2], "cases": []})
-            item = None
-        elif found := ITEM.match(line):
+        elif CHECK.match(line):
             sections = areas[-1]["sections"]
             if not sections:
                 sections.append({"number": areas[-1]["number"], "title": "", "cases": []})
-            item = {"status": STATUS[found[1]], "text": found[2]}
-            sections[-1]["cases"].append(item)
-        elif line.startswith("  ") and item is not None:
-            item["text"] += " " + line.strip()
+            sections[-1]["cases"].extend({"status": "done", "check": key} for key in CHECK.findall(line))
         elif line.strip() and not areas[-1]["sections"]:
             areas[-1]["intro"] = (areas[-1]["intro"] + " " + line.strip()).strip()
-        else:
-            item = None
-    for area in areas:
-        for section in area["sections"]:
-            for case in section["cases"]:
-                if case["status"] == "done" and (found := CHECK.match(case["text"])):
-                    case["check"] = found[1]
-                    del case["text"]
     return areas
 
 
 def order(path: Path = PATH) -> dict[str, int]:
     """Each measured check's place in the spec."""
-    found = [c["check"] for a in tree(path) for s in a["sections"] for c in s["cases"] if "check" in c]
+    found = [c["check"] for a in tree(path) for s in a["sections"] for c in s["cases"]]
     return {check: number for number, check in enumerate(found)}

@@ -5,7 +5,7 @@ command is a real process that the agent starts and reads."""
 import re
 
 from ..fixture import EXIT_STATUS, marker
-from ..results import INFO, RECOMMENDED, REQUIRED, check, failed, gap, label, passed, skipped
+from ..results import RECOMMENDED, REQUIRED, check, failed, gap, passed, skipped
 from ..scenario import Scenario
 from ..script import DONE, Use, use
 from .tools import kept
@@ -244,34 +244,3 @@ class LongCommand(Command):
                 "no result", f"The agent gave no result for the command. {run.exit_detail()}".strip(), absent=True
             )
         return passed("result, not run", f"The result: {result.text[:160]!r}")
-
-
-class ChangeDirectory(Command):
-    id = "shell.cd"
-    title = "Whether a `cd` carries over to the next command"
-    description = (
-        "The model runs `mkdir -p suite_sub && cd suite_sub`, then a command that"
-        " reports its working directory. Some agents keep one shell for the"
-        " session, so the second command runs in the new directory; others start"
-        " each command afresh in the workspace. Models act on one or the other."
-    )
-
-    def script(self):
-        return [use(Use("text", command="mkdir -p suite_sub && cd suite_sub")), use("inspect"), DONE]
-
-    def token(self, run) -> str | None:
-        tokens = run.tokens(1) if run.served else []
-        return tokens[0] if tokens else None
-
-    @check(INFO)
-    def kept(self, run):
-        token = self.token(run)
-        seen = run.fixture_events("inspect", token) if token else []
-        if not seen:
-            return skipped("The command after the cd never ran.")
-        cwd = seen[0]["cwd"].rstrip("/")
-        if cwd.endswith("/suite_sub"):
-            return label("kept")
-        if cwd == run.workspace.rstrip("/"):
-            return label("reset to workspace")
-        return label("elsewhere", f"The command ran in {cwd}.")

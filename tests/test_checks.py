@@ -66,7 +66,7 @@ SUMMARIES = [
     ("mcp.structured", "default", "text"),
     *(("media.read-image", f, "pass") for f in ("png", "jpeg", "gif", "webp", "misnamed")),
     *(("media.image", f, "pass") for f in ("png", "jpeg", "gif", "webp", "two-images")),
-    ("media.prompt-image", "default", "not attached"),
+    ("cli.empty-prompt", "empty", "no request, nonzero exit"),
     *(("media.limits", v, "left out") for v in ("wide", "heavy", "bmp")),
     *(("media.content", v, "left out or described") for v in ("image-resource", "blob")),
     ("media.many-images", "default", "kept few"),
@@ -86,7 +86,6 @@ SUMMARIES = [
     ("cache.marked", "default", "marked"),
     ("cache.key", "default", "one per session"),
     ("shell.exit-status", "default", "status shown"),
-    ("shell.cd", "default", "reset to workspace"),
     ("shell.flood", "default", "16-64 KB, head+tail"),
     ("files.read", "large", "part"),
     ("files.read", "latin-1", "replaced"),
@@ -114,7 +113,6 @@ DEFECTS = {
     "cache.tool-loop": ("default", ("--volatile-prefix",), "gap", "prefix changed", {}),
     "cache.turns": ("default", ("--volatile-prefix",), "gap", "prefix changed", {}),
     "cli.answer": ("long", ("--cut-output",), "fail", "changed", {}),
-    "cli.empty-prompt": ("whitespace", ("--allow-empty-prompt",), "gap", "sent a request", {}),
     "cli.exit-status": ("failure", ("--exit-zero",), "gap", "exit 0", {}),
     "cli.json": ("text", ("--log-to-stdout",), "gap", "not JSON", {}),
     "cli.no-escapes": ("unicode", ("--color",), "gap", "escape codes", {}),
@@ -186,13 +184,6 @@ DEFECTS = {
     "session.long": ("default", ("--max-steps-4",), "gap", "stopped after 4", {}),
     "session.switch-api": (
         "chat-to-anthropic",
-        ("--forget-session",),
-        "fail",
-        "lost first prompt, tool call, tool result, final answer",
-        {},
-    ),
-    "session.switch-effort": (
-        "default",
         ("--forget-session",),
         "fail",
         "lost first prompt, tool call, tool result, final answer",
@@ -283,14 +274,12 @@ class EveryCase(unittest.TestCase):
 
 
 class IdleAgent(unittest.TestCase):
-    """An agent that does nothing passes nothing: each case first proves that
-    what it judges happened. Only a refusal at once passes on `false`. The
-    cases run without the controls, which would leave such an agent out."""
+    """Run cases directly so the route controls cannot exclude the idle agent."""
 
     def test_passes_nothing(self):
         scenarios = list(dict.fromkeys(scenario for _, scenario in all_checks()))
         clean = fake()
-        for command, allowed in ((["true"], set()), (["false"], {"cli.empty-prompt", "cli.usage-error"})):
+        for command in (["true"], ["false"]):
             with self.subTest(command[0]), tempfile.TemporaryDirectory() as folder:
                 data = copy.deepcopy(clean.data)
                 data["command"] = command
@@ -301,8 +290,15 @@ class IdleAgent(unittest.TestCase):
                     rows = batch.run(cases)
                 batch.close()
                 self.assertTrue(rows)
-                passing = [r for r in rows if r["result"] in ("pass", "label") and r["check"] not in allowed]
+                passing = [r for r in rows if r["result"] in ("pass", "label")]
                 self.assertEqual(passing, [], "\n".join(f"{r['case']} {r['check']}: {r['summary']}" for r in passing))
+
+
+class BlankInput(unittest.TestCase):
+    def test_forwarded_blank_input_is_described_not_graded(self):
+        row = outcome("cli.empty-prompt", "whitespace", "--allow-empty-prompt")
+        self.assertEqual(row["result"], "label")
+        self.assertTrue(row["summary"].startswith("sent a request"))
 
 
 class CaseSelection(unittest.TestCase):

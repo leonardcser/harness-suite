@@ -54,7 +54,7 @@ uv run python -m harness_suite run --harness path/to/mine.toml
 - [Reading the results](docs/results.md): gaps, fails, unsupported and not
   measured
 - [How it works](docs/internals.md): provider, scenarios and development
-- [Spec](SPEC.md): every case the suite checks or plans
+- [Spec](SPEC.md): grading rules and check index
 
 ## License
 

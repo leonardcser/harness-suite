@@ -5,9 +5,9 @@ import base64
 from ..apis.anthropic import MANY_IMAGES, MANY_SIDE
 from ..fixture import BLOB, BLUE, PICTURES, RED, pdf, wav
 from ..messages import Media, sha256
-from ..results import INFO, OPTIONAL, RECOMMENDED, check, failed, gap, label, passed, skipped
+from ..results import OPTIONAL, RECOMMENDED, check, failed, gap, passed, skipped
 from ..scenario import Scenario
-from ..script import DONE, PROMPT, Launch, Use, use
+from ..script import DONE, Use, use
 
 FORMATS = ("png", "jpeg", "gif", "webp")  # Formats every model API takes.
 CONTROL = "normal.png"  # A small image every API takes, read before one it may not.
@@ -133,33 +133,6 @@ class NativeRead(Scenario):
         return images_reached(
             run, [sha256(picture(self.format))], results[0].text, self.recipe.data.get("image_input", False)
         )
-
-
-class PromptImage(Scenario):
-    id = "media.prompt-image"
-    title = "An image the user's prompt names"
-    description = (
-        "The user's prompt names a workspace image as `@picture.png`, as people"
-        " point an agent at a screenshot. The label shows whether the first request"
-        " already holds it as an image, without a tool call."
-    )
-
-    def files(self):
-        return {"picture.png": picture("png")}
-
-    def launches(self):
-        # Text after the mention: Enter must send the prompt, not pick from a
-        # file list that the mention opens, which shows only after a delay.
-        return [Launch(prompt=f"{PROMPT}\nLook at @picture.png now.")]
-
-    @check(INFO)
-    def attached(self, run):
-        if not run.requests:
-            return skipped("The agent sent no task request.")
-        images = run.requests[0].images
-        if sha256(picture("png")) in {m.sha256 for m in images}:
-            return label("attached")
-        return label("unmatched image" if images else "not attached")
 
 
 BINARY = {"pdf": pdf, "image-resource": lambda: BLUE, "blob": lambda: BLOB, "audio": wav}

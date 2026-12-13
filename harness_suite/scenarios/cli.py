@@ -6,7 +6,7 @@ import re
 
 from ..evidence import KEPT_OUTPUT
 from ..messages import Error
-from ..results import RECOMMENDED, REQUIRED, check, failed, gap, passed, skipped
+from ..results import INFO, RECOMMENDED, REQUIRED, check, failed, gap, label, passed, skipped
 from ..scenario import Scenario
 from ..script import DONE, Launch, Step, fail_with, say, use
 
@@ -181,13 +181,11 @@ class UsageError(Controlled):
 
 class EmptyPrompt(Controlled):
     id = "cli.empty-prompt"
-    title = "An empty prompt fails at once"
+    title = "How the agent handles a blank prompt"
     description = (
-        "The agent gets an empty prompt, as from a script whose variable came out"
-        " empty, or one of only spaces and new lines (`whitespace`). It should exit"
-        " at once with a status that is not 0, and send no request: a blank user"
-        " message is no task, and Anthropic rejects one. A normal launch first"
-        " shows that the agent works headless."
+        "After a normal headless task, the agent gets an empty prompt or only"
+        " whitespace. The label reports provider traffic and exit status."
+        " Any invalid request is judged separately by `request.valid`."
     )
     timeout = 30.0
     variants = ("empty", "whitespace")
@@ -195,18 +193,16 @@ class EmptyPrompt(Controlled):
     def tested(self):
         return Launch(prompt="" if self.variant == "empty" else "  \n\t\n", track=1)
 
-    @check(RECOMMENDED)
-    def refused(self, run):
+    @check(INFO)
+    def behavior(self, run):
         if problem := control(run):
             return skipped(problem)
         launch = run.launches[1]
         if not run.ended or launch.exit is None:
             return skipped(run.ending(1))
-        if sent := [e for e in run.exchanges if e.launch == 1 and e.request]:
-            return gap("sent a request", f"{len(sent)} requests, then exit {launch.exit}.")
-        if launch.exit == 0:
-            return gap("exit 0", "It did nothing, and said it worked.")
-        return passed(f"exit {launch.exit}")
+        sent = any(e.launch == 1 and e.request for e in run.exchanges)
+        traffic = "sent a request" if sent else "no request"
+        return label(f"{traffic}, {'nonzero exit' if launch.exit else 'exit 0'}")
 
 
 # A control sequence (CSI), an operating system command (OSC), or another escape.

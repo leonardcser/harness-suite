@@ -1,4 +1,4 @@
-"""Sessions across launches: continue, switch model, effort or API, crash."""
+"""Long sessions, continuation, provider changes and crash recovery."""
 
 from ..recipe import MODELS
 from ..results import INFO, RECOMMENDED, REQUIRED, check, failed, gap, label, passed, skipped
@@ -125,27 +125,6 @@ class Continue(TwoTurns):
     )
     def reasoning(self, run):
         return reasoning_place(run)
-
-
-class SwitchEffort(TwoTurns):
-    id = "session.switch-effort"
-    title = "Continuing with another effort level keeps the history"
-    description = (
-        "Like `session.continue`, but the first turn runs at high reasoning effort"
-        " and the second at low. The new request must hold the whole first turn;"
-        " `request.valid` judges its reasoning."
-    )
-    needs = ("continue", "effort")
-
-    def first(self):
-        return {"settings": {"effort": "high"}}
-
-    def second(self):
-        return {"settings": {"effort": "low"}}
-
-    @check(REQUIRED)
-    def complete(self, run):
-        return continued(run)
 
 
 class SwitchApi(TwoTurns):

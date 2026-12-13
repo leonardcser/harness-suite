@@ -47,6 +47,17 @@ class RequestEvidence(unittest.TestCase):
         self.assertEqual(outcome.result, "skip")
         self.assertIn("exited with status 1", outcome.detail)
 
+    def test_broken_file_requires_a_natural_exit_even_after_a_request(self):
+        run = Run("default", "chat", "none")
+        run.launches = [
+            LaunchRecord(0, termination="exited", exit=0),
+            LaunchRecord(1, termination="deadline", broken="settings.json"),
+        ]
+        scenario = BrokenFile("default", "chat", "none", self.recipe)
+        for launch in (0, 1):
+            run.exchanges.append(Exchange(launch + 1, "chat", launch, SimpleNamespace(), "task"))
+            self.assertEqual(scenario.reported(run).result, "skip")
+
     def test_model_probe_ignores_auxiliary_requests_but_not_wrong_task_models(self):
         scenario = Model("plain", "chat", "none", self.recipe)
 
