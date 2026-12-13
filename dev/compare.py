@@ -2,9 +2,8 @@
 
     uv run python dev/compare.py results/RUN_A results/RUN_B [...]
 
-A development tool for "Stable, or out": run the suite twice on the same
-agents, then compare. Each check listed here is fixed or removed. Exit status
-1 if any verdict differs.
+Exit status 1 reports any difference for investigation. A paired release
+keeps both observations and excludes unstable verdicts from grading.
 """
 
 import json
@@ -18,13 +17,41 @@ def verdict(row: dict) -> str:
     return f"label ({row['summary']})" if row["result"] == "label" else row["result"]
 
 
+def identity(row: dict) -> tuple:
+    return row["harness"], row["api"], row["tools"], row["case"], row["check"]
+
+
+def paired_rows(first: list[dict], repeat: list[dict]) -> list[dict]:
+    """Resolve only like-for-like observations. Never change either export."""
+
+    def index(rows):
+        found = {}
+        for row in rows:
+            key = identity(row)
+            if key in found or row["result"] not in {"pass", "fail", "gap", "skip", "unsupported", "label"}:
+                raise SystemExit(f"Invalid or duplicate verdict: {key}")
+            found[key] = row
+        return found
+
+    a, b = index(first), index(repeat)
+    if a.keys() != b.keys() or any(row["variant"] != b[key]["variant"] for key, row in a.items()):
+        raise SystemExit("Suite row identities or variants differ")
+    resolved = []
+    for key, row in a.items():
+        left, right = verdict(row), verdict(b[key])
+        if left != right:
+            row = dict(row, result="unstable", summary=f"{left} vs {right}", detail="")
+        resolved.append(row)
+    return resolved
+
+
 def main(runs: list[str]) -> int:
     seen: dict[tuple, dict[int, str]] = defaultdict(dict)
     for index, run in enumerate(runs):
         for text in (Path(run) / "results.jsonl").read_text().splitlines():
             if text:
                 row = json.loads(text)
-                key = (row["harness"], row["api"], row["tools"], row["case"], row["check"])
+                key = identity(row)
                 if index in seen[key]:
                     raise ValueError(f"Duplicate verdict in {run}: {key}")
                 seen[key][index] = verdict(row)

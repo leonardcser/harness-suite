@@ -58,20 +58,43 @@ class Release(unittest.TestCase):
             paired.main(self.primary.stem)
         self.assertEqual(self.run_suite.call_count, 2)
 
-    def test_disagreement_keeps_evidence_without_export(self):
+    def test_disagreement_preserves_both_exports_without_picking_a_winner(self):
         self.repeat = "skip"
-        with self.assertRaisesRegex(SystemExit, "Verdicts differ"):
-            paired.main(self.primary.stem)
-        self.assertFalse(self.primary.exists())
-        self.assertTrue(Path("results/2026-01-01-repeat/results.jsonl").exists())
+        paired.main(self.primary.stem)
+        first = json.loads(self.primary.read_bytes())
+        repeat = json.loads(self.primary.with_name("2026-01-01-repeat.json").read_bytes())
+        resolved = paired.compare.paired_rows(first, repeat)
+        self.assertEqual(resolved[0]["result"], "unstable")
+        self.assertEqual([first[0]["result"], repeat[0]["result"]], ["fail", "skip"])
 
-    def test_coverage_tracks_variants_not_outcomes_or_row_counts(self):
-        row = dict(harness="test", check="c", variant="a", result="fail")
-        paired.check_coverage([row], [dict(row, result="pass")])
-        with self.assertRaisesRegex(SystemExit, "Lost 1"):
-            paired.check_coverage([row], [row, dict(row, result="skip")])
-        with self.assertRaisesRegex(SystemExit, "Lost 1"):
-            paired.check_coverage([row], [dict(row, result="skip"), dict(row, variant="b")])
+    def test_unstable_needs_two_distinct_observations_of_the_same_row(self):
+        row = dict(
+            harness="test", api="chat", tools="none", case="c/a", check="c", variant="a", result="label", summary="one"
+        )
+        for rows in (
+            [],
+            [row, row],
+            [dict(row, variant="b")],
+            [dict(row, api="responses")],
+            [dict(row, result="unstable")],
+        ):
+            with self.assertRaises(SystemExit):
+                paired.compare.paired_rows([row], rows)
+        self.assertEqual(paired.compare.paired_rows([row], [dict(row, summary="two")])[0]["result"], "unstable")
+
+    def test_tool_evidence_requires_working_control(self):
+        row = dict(
+            harness="test",
+            api="chat",
+            tools="native",
+            case="c/a",
+            check="c",
+            uses_tools=True,
+            artifact="cases/test/chat/native/c/a",
+            result="pass",
+        )
+        with self.assertRaisesRegex(SystemExit, "Missing tool control"):
+            paired.verify_evidence(Path("."), [row])
 
     def test_measured_result_requires_evidence(self):
         row = dict(harness="test", api="chat", tools="none", case="c/a", result="pass", check="c")

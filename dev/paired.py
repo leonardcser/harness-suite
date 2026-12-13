@@ -96,27 +96,7 @@ def measure(directory: Path, revision: str, fingerprint: str, expected: set[tupl
     return {k: v for k, v in manifest.items() if k not in ("started", "finished")}
 
 
-def check_coverage(previous: list[dict], current: list[dict]) -> None:
-    """Do not silently lose a graded variant when recipes or agents change."""
-
-    def measured(rows):
-        graded, skipped = set(), set()
-        for row in rows:
-            key = row["harness"], row["check"], row["variant"]
-            if row["result"] in ("pass", "fail", "gap"):
-                graded.add(key)
-            elif row["result"] == "skip":
-                skipped.add(key)
-        return graded - skipped
-
-    lost = measured(previous) - measured(current)
-    if lost:
-        for key in sorted(lost):
-            print("Lost coverage:", "/".join(key))
-        raise SystemExit(f"Lost {len(lost)} graded variants. Review controls before release.")
-
-
-def main(run_id: str, previous: Path | None = None) -> None:
+def main(run_id: str) -> None:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(-[a-zA-Z0-9-]+)?", run_id):
         raise SystemExit("Use YYYY-MM-DD with an optional -suffix")
     runs = [Path("results") / name for name in (run_id, run_id + "-repeat")]
@@ -130,14 +110,16 @@ def main(run_id: str, previous: Path | None = None) -> None:
     first, repeat = [measure(path, revision, fingerprint, expected, excluded) for path in runs]
     if first != repeat:
         raise SystemExit("Suite run manifests differ")
-    if compare.main([str(path) for path in runs]):
-        raise SystemExit("Verdicts differ. Inspect both runs before release.")
-    if previous:
-        check_coverage(json.loads(previous.read_text())["rows"], runner.load(runs[0])[1])
+    observations = [runner.load(path) for path in runs]
+    current = compare.paired_rows(*(rows for _, rows in observations))
+    unstable = [r for r in current if r["result"] == "unstable"]
+    for row in unstable:
+        print("Unstable:", "/".join(compare.identity(row)), row["summary"])
+    print(f"{len(unstable)} of {len(current)} verdicts unstable.")
     if runner.commit() != revision or runner.source_hash() != fingerprint:
         raise SystemExit("Suite source changed before export")
-    for directory in runs:
-        data = report.export(*runner.load(directory))
+    for directory, observed in zip(runs, observations, strict=True):
+        data = report.export(*observed)
         with directory.with_suffix(".json").open("x") as file:
             file.write(report.dumps(data))
         print(f"Wrote {file.name}")
@@ -147,8 +129,4 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("id")
-    baseline = parser.add_mutually_exclusive_group(required=True)
-    baseline.add_argument("--previous", type=Path, help="last accepted export for coverage comparison")
-    baseline.add_argument("--new-baseline", action="store_true", help="explicitly establish a new coverage baseline")
-    args = parser.parse_args()
-    main(args.id, args.previous)
+    main(parser.parse_args().id)

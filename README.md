@@ -24,8 +24,8 @@ Each check is a rule at one level:
 | Optional    | may do it, and if it does, it must work: images, effort   | pass, fail, unsupported |
 | Info        | does one of several fine things: how it clips long output | a short label           |
 
-Every case comes from the [spec](SPEC.md). Verdicts are repeatable: the suite
-scripts every step, so the same agent version gives the same result.
+Every case comes from the [spec](SPEC.md). The suite scripts each step and
+runs the same versions twice. A disagreement is unstable, not a score.
 
 ## Quick start
 

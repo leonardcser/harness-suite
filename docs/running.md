@@ -23,19 +23,14 @@ uv run python -m harness_suite export results/RUN RUN.json
 
 ## Manual release
 
-Run `uv run python -m dev.paired YYYY-MM-DD --previous results/LAST.json` from a
-clean checkout with the images prepared. Point `--previous` at the last accepted
-export. Use `--new-baseline` instead only after deliberately changing the
-scope and reviewing the coverage difference. The gate verifies the saved cases, tool controls and request verdicts,
-and rejects coverage losses even when the two new runs agree.
-Use a fresh ID and keep the machine idle. Run resource
-benchmarks separately, never during the pair. Both full runs must finish
-with the planned harnesses, no suite errors and matching verdicts. Harness
-failures are findings, not suite errors.
+Run `uv run python -m dev.paired YYYY-MM-DD` from a clean checkout with the
+images prepared. Use a fresh ID on an idle machine, separate from resource
+benchmarks. The two full runs must have the same plan and source. Missing
+evidence, broken controls and suite errors block export.
 
-Copy `results/ID.json` and `results/ID-repeat.json` to the Lab import. Keep
-the private traces on the measurement machine. If the runs differ, inspect
-the listed cases rather than choosing one run.
+Copy only `results/ID.json` and `results/ID-repeat.json` to Harness Lab.
+Keep private traces on the measurement machine. Lab checks coverage against
+its latest accepted pair and excludes unstable variants from scoring.
 
 ## Options
 

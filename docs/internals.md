@@ -70,6 +70,7 @@ uv run ruff check . && uv run ruff format --check .
 - One test runs every case on the clean fake from its recipe alone, so a new
   agent needs only its TOML file.
 - `dev/compare.py RUN_A RUN_B` lists the checks whose verdict differs between
-  two runs of the same agents. Each one is fixed or removed.
+  two runs of the same agents. Investigate disagreements. Fix fixture bugs;
+  retain both observations of unstable agent behavior without scoring it.
 - A new check follows
   [What makes a good case](../SPEC.md#what-makes-a-good-case).

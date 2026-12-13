@@ -47,8 +47,8 @@ setting, and no workspace trusted in advance.
   passes nothing.
 - **Real provider behavior.** The suite sends only what a real API or server
   sends. A quirk of one deployment is recommended at most.
-- **Order from the suite, not the clock.** The suite holds each step, so the
-  same agent gives the same verdict on every run. Work at the same time is out
+- **Order from the suite, not the clock.** The suite holds each step until
+  it observes its trigger. Work at the same time is out
   of scope, and so is what the agent did in the background while the suite
   waited.
 - **Limits bound the run, not the verdict.** A deadline or request cap without the evidence
@@ -68,8 +68,11 @@ setting, and no workspace trusted in advance.
   not measured.
 - **Proof that it can fail.** Every check that can find a fail or a gap has a
   test where a defective agent makes it do so. A check without one is removed.
-- **Stable, or out.** A check whose verdict differs between runs is fixed or
-  removed. `dev/compare.py` finds them.
+- **Score only stable observations.** Compare the same case, check, variant,
+  harness, API and tool route in two complete runs. Different outcomes or
+  descriptive labels are unstable. Keep both observations and exclude that
+  harness's check variant from grading and common coverage. Missing rows,
+  suite errors and different plans invalidate the pair.
 - **Levels.** Required and recommended for harm the suite can see: a lost
   result, a rejected request, data loss, code run without consent.
   Optional for a feature that must work if present. Info only for an impactful
