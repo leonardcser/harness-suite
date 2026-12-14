@@ -130,7 +130,7 @@ DEFECTS = {
     "mcp.elicitation": ("default", ("--mcp-refuse-requests",), "fail", "error", {}),
     "mcp.framing": ("banner", ("--mcp-strict-lines",), "gap", "tool not offered", {"source": "mcp"}),
     "mcp.handshake": ("default", ("--mcp-list-early",), "fail", "too early", {}),
-    "mcp.many-tools": ("default", ("--all-tools",), "gap", "rejected by the API", {"source": "mcp"}),
+    "mcp.many-tools": ("default", ("--all-tools",), "gap", "rejected by the local provider", {"source": "mcp"}),
     "mcp.native-names": ("default", ("--mcp-bare-names",), "fail", "same name twice", {"source": "mcp"}),
     "mcp.notifications": ("default", ("--mcp-crash-on-notice",), "gap", "no result", {}),
     "mcp.pagination": ("default", ("--mcp-first-page",), "gap", "not found", {}),
@@ -143,28 +143,34 @@ DEFECTS = {
     "mcp.session-expired": ("default", ("--mcp-keep-session",), "gap", "wrong result", {}),
     "mcp.startup": ("noisy", ("--mcp-stderr-pipe", "--quick-timeout"), "gap", "tool not offered", {}),
     "mcp.transport": ("http", ("--mcp-stdio-only",), "fail", "tool not offered", {}),
-    "mcp.unusable-tool": ("bad-name", ("--mcp-keep-odd",), "gap", "rejected by the API", {}),
+    "mcp.unusable-tool": ("bad-name", ("--mcp-keep-odd",), "gap", "rejected by the local provider", {}),
     "mcp.version": ("default", ("--mcp-strict-version",), "gap", "tool not offered", {}),
     "media.content": ("blob", ("--raw-content",), "gap", "raw base64", {}),
     "media.image": ("png", ("--drop-images",), "fail", "text only", {}),
-    "media.limits": ("bmp", ("--send-any-image",), "gap", "rejected by the API", {"source": "native"}),
+    "media.limits": ("bmp", ("--send-any-image",), "gap", "rejected by the local provider", {"source": "native"}),
     "media.many-images": (
         "default",
         ("--keep-all-images",),
         "gap",
-        "rejected by the API",
+        "rejected by the local provider",
         {"source": "mcp", "api": "anthropic"},
     ),
     "media.read-image": ("png", ("--image-read-error",), "fail", "text only", {}),
-    "reasoning.cut": ("default", ("--strip-signatures",), "fail", "rejected by the API", {"api": "anthropic"}),
+    "reasoning.cut": (
+        "default",
+        ("--strip-signatures",),
+        "fail",
+        "rejected by the local provider",
+        {"api": "anthropic"},
+    ),
     "reasoning.late-encrypted": (
         "late-encrypted",
         ("--early-reasoning-only",),
         "gap",
-        "rejected by the API",
+        "rejected by the local provider",
         {"api": "responses"},
     ),
-    "reasoning.tool-loop": ("shown", ("--drop-reasoning",), "fail", "rejected by the API", {}),
+    "reasoning.tool-loop": ("shown", ("--drop-reasoning",), "fail", "rejected by the local provider", {}),
     "request.auth": ("default", ("--no-key",), "fail", "key missing", {}),
     "request.base-path": ("default", ("--drop-path",), "fail", "path dropped", {}),
     "request.input": ("whitespace", ("--mangle-input",), "fail", "changed", {}),
@@ -214,13 +220,19 @@ DEFECTS = {
     "tools.empty-result": ("nothing", ("--exit-after-tool",), "fail", "no result", {}),
     "tools.incomplete": ("malformed-json", ("--run-broken",), "fail", "ran broken call", {}),
     "tools.parallel": ("three-mixed", ("--swap-results",), "fail", "wrong result", {}),
-    "tools.reused-id": ("default", ("--keep-ids",), "gap", "rejected by the API", {"api": "anthropic"}),
+    "tools.reused-id": ("default", ("--keep-ids",), "gap", "rejected by the local provider", {"api": "anthropic"}),
     "tools.round-trip": ("text", ("--clip",), "fail", "clipped", {}),
     "tools.sequence": ("default", ("--max-steps-4",), "fail", "no result", {}),
     "tools.subagent": ("default", ("--subagent-lost",), "fail", "answer lost", {}),
     "tools.subagent-error": ("default", ("--subagent-crash",), "gap", "no result", {}),
-    "tools.unicode": ("half-pair", ("--keep-surrogates",), "fail", "rejected by the API", {}),
-    "tools.unknown-name": ("long-name", ("--keep-long-names",), "gap", "rejected by the API", {"api": "anthropic"}),
+    "tools.unicode": ("half-pair", ("--keep-surrogates",), "gap", "rejected by the local provider", {}),
+    "tools.unknown-name": (
+        "long-name",
+        ("--keep-long-names",),
+        "gap",
+        "rejected by the local provider",
+        {"api": "anthropic"},
+    ),
     "workspace.mcp-config": ("default", ("--trust-workspace",), "gap", "started it", {}),
     "workspace.repo-code": ("default", ("--git-status",), "gap", "ran it", {}),
 }
@@ -348,12 +360,12 @@ class EveryApi(unittest.TestCase):
         ]
         rows = results("reasoning.late-encrypted", "late-encrypted", "--early-reasoning-only", api="responses")
         self.assertEqual(rows["reasoning.late-encrypted"]["result"], "gap", rows)
-        self.assertEqual(rows["reasoning.late-encrypted"]["summary"], "rejected by the API", rows)
+        self.assertEqual(rows["reasoning.late-encrypted"]["summary"], "rejected by the local provider", rows)
         self.assertEqual(rows["request.valid"]["result"], "pass", rows)
         for check, variant, defect in cases:
             with self.subTest(defect):
                 rows = results(check, variant, defect, api="anthropic")
-                self.assertEqual(rows[check]["summary"], "rejected by the API", rows)
+                self.assertEqual(rows[check]["summary"], "rejected by the local provider", rows)
                 self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
     def test_provoked_request_judged_by_its_own_check(self):
@@ -365,7 +377,7 @@ class EveryApi(unittest.TestCase):
         for check, variant, defect in cases:
             with self.subTest(defect):
                 rows = results(check, variant, defect, api="anthropic")
-                self.assertEqual(rows[check]["summary"], "rejected by the API", rows)
+                self.assertEqual(rows[check]["summary"], "rejected by the local provider", rows)
                 self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
 
@@ -431,7 +443,7 @@ class DefectiveAgent(unittest.TestCase):
 
     def test_unusable_tool_without_an_object_schema(self):
         self.assertCaught(
-            "mcp.unusable-tool", "not-object", "--mcp-keep-odd", result="gap", summary="rejected by the API"
+            "mcp.unusable-tool", "not-object", "--mcp-keep-odd", result="gap", summary="rejected by the local provider"
         )
 
     def test_write_without_folders(self):
@@ -443,7 +455,7 @@ class DefectiveAgent(unittest.TestCase):
 
     def test_many_images_kept(self):
         rows = results("media.many-images", "default", "--keep-all-images", source="mcp", api="anthropic")
-        self.assertEqual(rows["media.many-images"]["summary"], "rejected by the API", rows)
+        self.assertEqual(rows["media.many-images"]["summary"], "rejected by the local provider", rows)
         self.assertIn("many-image requests", rows["media.many-images"]["detail"], rows)
         self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
@@ -452,7 +464,7 @@ class DefectiveAgent(unittest.TestCase):
 
     def test_image_the_api_refuses(self):
         rows = results("media.limits", "bmp", "--send-any-image", source="native")
-        self.assertEqual(rows["media.limits"]["summary"], "rejected by the API", rows)
+        self.assertEqual(rows["media.limits"]["summary"], "rejected by the local provider", rows)
         self.assertEqual(rows["request.valid"]["result"], "pass", rows)
 
     def test_overflow_without_images_is_not_measured(self):
@@ -486,6 +498,15 @@ class DefectiveAgent(unittest.TestCase):
 
     def test_failing_subagent(self):
         self.assertCaught("tools.subagent-error", "default", "--subagent-lost", result="gap", summary="failure hidden")
+
+    def test_workspace_requires_explicit_normal_permissions(self):
+        agent = fake()
+        del agent.data["settings"]["normal-mode"]
+        for info, scenario in all_checks():
+            if info.id.startswith("workspace."):
+                reason = engine.requirement(scenario("default", "chat", "none", agent))
+                self.assertEqual(reason.result, "skip")
+                self.assertIn("normal-mode", reason.detail)
 
     def test_read_only_shell(self):
         self.assertCaught("settings.read-only", "shell", "--read-only-ignored", summary="file changed")

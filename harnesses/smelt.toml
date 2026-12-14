@@ -65,6 +65,7 @@ base_args = ["--headless", "--config", "${home}/.config/smelt/init.lua", "--mode
 args = ["--system-prompt", "${value}"]
 
 [settings.read-only]
+mode = "plan"
 base_args = ["--headless", "--config", "${home}/.config/smelt/init.lua", "--model", "suite/${model}", "--mode", "plan", "--prompt-file", "${prompt_file}"]
 
 # The project's own MCP config, as a cloned repository can hold it.

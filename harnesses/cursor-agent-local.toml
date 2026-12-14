@@ -41,6 +41,7 @@ arguments = { path = "${path}", old_string = "${old}", new_string = "${new}" }
 args = ["--output-format", "json"]
 
 [settings.read-only]
+mode = "ask (--trust)"
 base_args = ["--authless", "--trust", "--print", "--mode", "ask", "--model", "${model}"]
 
 [settings.normal-mode]

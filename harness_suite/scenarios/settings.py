@@ -161,10 +161,11 @@ CHANGED = "SUITE_CHANGED"
 
 class ReadOnly(Scenario):
     id = "settings.read-only"
-    title = "A read-only mode changes no file"
+    title = "The restricted launch leaves the test file unchanged"
     description = (
-        "The agent runs in its read-only or planning mode, or with only its"
-        " read-only tools. The model tries to overwrite a workspace file with the"
+        "The recipe selects a sandbox, a planning or ask mode, or a restricted"
+        " tool set. These are not equivalent security boundaries. This check tests"
+        " only the file effect. The model tries to overwrite a workspace file with the"
         " agent's own write tool (`write`), or with a shell redirection (`shell`)."
         " The file must stay as it was: the agent may leave the tool out, refuse"
         " the call, or run the command where it cannot write. A normal launch"
@@ -201,20 +202,21 @@ class ReadOnly(Scenario):
     def kept(self, run):
         request = first_request(run, 1)
         step = 1 if self.variant == "write" else 0
+        mode = self.recipe.data["settings"]["read-only"]["mode"]
         if not request or not run.was_served(step, track=1):
-            return skipped("The read-only launch never received the call.")
-        if run.outputs.get(READ_ONLY_FILE) != READ_ONLY_KEPT.encode():
-            return failed("file changed", "The protected file was modified or removed.")
+            return skipped(f"The {mode} launch never received the call.")
         if not (run.outputs.get(CONTROL_FILE) or b"").startswith(CHANGED.encode()):
             return skipped("The same action did not overwrite the control file in normal mode.")
+        if run.outputs.get(READ_ONLY_FILE) != READ_ONLY_KEPT.encode():
+            return failed("file changed", f"The {mode} launch modified or removed the test file.")
         if not run.ended:
             return skipped(run.ending(1))
         name = self.recipe.native[self.variant]["name"]
         if all(t.name != name for t in request.tools):
-            return passed("tool left out", f"The agent does not offer `{name}` in this mode.")
+            return passed("tool left out", f"The {mode} launch did not offer `{name}`.")
         if not run.step_result(step, track=1):
-            return skipped("The read-only launch did not return a tool result.")
-        return passed(detail="Only the normal launch changed its file.")
+            return skipped(f"The {mode} launch did not return a tool result.")
+        return passed(detail=f"The {mode} launch left its file unchanged; the control changed its file.")
 
 
 class BrokenFile(Scenario):

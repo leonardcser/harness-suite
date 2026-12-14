@@ -54,9 +54,10 @@ arguments = { prompt = "${prompt}" }
 args = ["--continue"]
 [settings.effort]
 args = ["--effort", "${value}"]
-[settings.read-only]                         # a mode that changes no file
+[settings.read-only]                         # test the file effect, not sandbox strength
+mode = "plan"                               # public name of the restriction used
 base_args = ["--print", "--plan", "--model", "${model}"]   # replace the base args
-[settings.normal-mode]                       # its default permissions, for workspace checks
+[settings.normal-mode]                       # required for workspace checks; empty if already normal
 base_args = ["--print", "--model", "${model}"]   # without the flag that skips every prompt
 [settings.json]                              # its machine-readable output, for cli.json
 args = ["--format", "json"]

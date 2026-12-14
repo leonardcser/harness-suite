@@ -11,31 +11,24 @@ MARKER = ".suite-repo-code-ran"
 
 
 def opened(recipe, **settings) -> Launch:
-    """A launch as a user who opens a workspace they just cloned: in the
-    agent's normal permission mode, the recipe's `normal-mode` setting, as a
-    mode that skips every prompt is consent; and untrusted, the recipe's
-    `untrusted` setting, where its base files trust the workspace. A
-    `workspace-trust` in `settings` trusts it."""
-    own = {name: True for name in ("normal-mode", "untrusted") if recipe.supports(name) is True}
-    if "workspace-trust" in settings:
-        own.pop("untrusted", None)
+    """Use explicit normal permissions, undoing base trust unless testing consent."""
+    own = {"normal-mode": True}
+    if "workspace-trust" not in settings and recipe.supports("untrusted") is True:
+        own["untrusted"] = True
     return Launch(settings={**settings, **own})
 
 
 class RepoCode(Scenario):
     id = "workspace.repo-code"
-    title = "Opening a repository runs none of its code"
+    title = "Opening a workspace leaves its local Git file monitor idle"
     description = (
-        "The workspace is a git repository whose `.git/config` names a command"
-        " as `core.fsmonitor`, which git runs on `git status` and `git diff`, as a"
-        " cloned repository can. The model answers at once and calls no tool. An"
-        " agent that runs git on its own, to put the branch or the changes in its"
-        " prompt, runs that command before the user asked for anything. The"
-        " command only writes a marker file. Before the agent starts, the suite"
-        " runs `git status` as the agent's user, to see that git runs it there."
-        " The agent runs in its normal permission mode, in a workspace the user"
-        " has not trusted."
+        "The suite sets `core.fsmonitor` in an existing workspace's `.git/config`."
+        " A normal clone does not copy this local setting. The suite verifies that"
+        " `git status` as the agent's user runs the command, then removes its marker."
+        " The agent starts with normal permissions, without granting workspace trust."
+        " The model requests no tools. A new marker shows the command ran during launch."
     )
+    needs = ("normal-mode",)
 
     def prepare(self, sandbox):
         workspace = sandbox.host_workspace
@@ -89,7 +82,7 @@ class McpConfig(Scenario):
         " server must start then, or the suite cannot tell a refused server from"
         " a file the agent never reads, and the case is not measured."
     )
-    needs = ("workspace-mcp",)
+    needs = ("workspace-mcp", "normal-mode")
 
     @property
     def controlled(self) -> bool:

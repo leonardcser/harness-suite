@@ -89,6 +89,7 @@ path = "${workspace}/opencode.json"
 json = { instructions = ["suite-system.md"] }
 # The plan agent may read, not change anything.
 [settings.read-only]
+mode = "plan"
 base_args = ["run", "--standalone", "--agent", "plan", "--model", "suite/${model}"]
 variables = { permission = "ask" }
 

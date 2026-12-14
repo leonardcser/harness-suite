@@ -482,12 +482,12 @@ def kept(text: str, token: str) -> tuple[str, str]:
 
 class Unicode(Scenario):
     id = "tools.unicode"
-    title = "Text the agent passes on stays valid Unicode"
+    title = "Usable text survives a malformed Unicode result"
     description = (
-        "The MCP server returns text with half of a surrogate pair, as a server"
-        " that cuts a string by UTF-16 units sends it: valid JSON, but not valid"
-        " Unicode. The real APIs reject a request that holds it, so the agent"
-        " should replace it, and the rest of the text must reach the model."
+        "The MCP server returns a JSON string with a lone UTF-16 surrogate."
+        " The local provider rejects unpaired surrogates. This robustness check"
+        " looks for the intact marker in the result. Rejecting the entire malformed"
+        " reply can be reasonable, but does not recover that text."
     )
     tools = True
     sources = ("mcp",)
@@ -500,15 +500,15 @@ class Unicode(Scenario):
     def script(self):
         return [use("lone-surrogate"), DONE]
 
-    @check(REQUIRED)
+    @check(RECOMMENDED)
     def valid(self, run):
         if not run.served:
             return skipped("The call was never served.")
         results = run.step_result(0, anywhere=True)
         if not results:
-            return failed("no result", f"The result never reached the model. {run.exit_detail()}".strip(), absent=True)
+            return gap("no result", f"The result never reached the model. {run.exit_detail()}".strip(), absent=True)
         if f"SUITE_HALF_{run.tokens(0)[0]}" not in results[0].text:
-            return failed("text lost", f"The result: {results[0].text[:80]!r}")
+            return gap("text not recovered", f"The result: {results[0].text[:80]!r}")
         return passed()
 
 

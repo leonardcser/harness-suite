@@ -77,6 +77,7 @@ args = ["--thinking", "${value}"]
 args = ["--append-system-prompt", "${value}"]
 # pi has no read-only mode; its read-only tools stand for one.
 [settings.read-only]
+mode = "read-only tool selection"
 args = ["--tools", "read,grep,find,ls"]
 
 [[settings.headers.files]]

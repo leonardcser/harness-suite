@@ -49,7 +49,9 @@ args = ["--temperature", "${value}"]
 args = ["--system", "${value}"]
 [settings.headers]
 args = ["--header", "X-Suite-Header: ${value}"]
+[settings.normal-mode]
 [settings.read-only]
+mode = "read-only"
 args = ["--read-only"]
 [[settings.workspace-mcp.files]]
 path = "${workspace}/.fake-mcp.json"

@@ -16,7 +16,7 @@ Every case comes from the [spec](../SPEC.md).
 ## What counts
 
 - A fail or gap needs harm the suite can see: a lost result, a silent failure, a
-  request the API rejects.
+  request the local provider rejects under the tested API rules.
 - How long to retry on a dead network is a label, or passes either way.
 - Unsupported needs an explicit `[unsupported]` reason or an undeclared protocol
   capability. A missing recipe binding is `not configured` (`skip` in JSON).

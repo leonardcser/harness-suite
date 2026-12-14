@@ -23,6 +23,12 @@ VARIABLES = {
 
 
 class Settings(unittest.TestCase):
+    def test_restricted_launch_names_its_mode(self):
+        for name in recipe.available():
+            agent = recipe.load(name)
+            if agent.supports("read-only") is True:
+                self.assertTrue(agent.data["settings"]["read-only"].get("mode"), name)
+
     def test_prompt_flag_stays_with_its_value(self):
         for name in recipe.available():
             agent = recipe.load(name)

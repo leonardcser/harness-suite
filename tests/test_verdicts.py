@@ -155,6 +155,11 @@ class ToolEvidence(unittest.TestCase):
         run.served.append(Served(1, 2, [self.call], ["attempt"], track=1))
         run.exchanges.append(Exchange(2, "chat", 0, SimpleNamespace(tools=[]), "task", launch=1))
         self.assertEqual(check.kept(run).result, "skip")
+        run.outputs.clear()
+        self.assertEqual(check.kept(run).result, "skip")
+        run.outputs[CONTROL_FILE] = CHANGED.encode()
+        self.assertEqual(check.kept(run).result, "fail")
+        run.outputs = check.files()
         run.outputs[CONTROL_FILE] = CHANGED.encode()
         self.assertEqual(check.kept(run).result, "pass")
 

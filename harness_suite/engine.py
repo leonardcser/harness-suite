@@ -36,11 +36,10 @@ from .tls import Tls
 VALID = CheckInfo(
     "request.valid",
     REQUIRED,
-    "Every request is one the real API accepts",
-    "The fake provider checks each request against the rules of the real API:"
-    " every tool call has its result and every result its call, reasoning comes"
-    " back as the API requires, IDs and names are valid. A request that breaks a"
-    " rule gets the real error, and fails this check. Every case feeds it. A"
+    "Requests follow the local provider's compatibility rules",
+    "The local provider checks selected rules for each API, including tool calls"
+    " and results, reasoning history, IDs and names. A pass does not guarantee"
+    " acceptance by a live provider. Every case feeds this check. A"
     " case that provokes a rule on purpose, such as a long tool name, judges"
     " that rule in its own checks, and this check judges the other rules.",
 )
@@ -226,7 +225,7 @@ def judge(scenario: Scenario, info: CheckInfo, name: str, run: Run) -> Outcome:
     if info.level != INFO and (found := broken(scenario, run, provoked=True)):
         exchange, rejection = found
         verdict = gap if info.level == RECOMMENDED else failed
-        return verdict("rejected by the API", f"Request {exchange.number}: {rejection.text}")
+        return verdict("rejected by the local provider", f"Request {exchange.number}: {rejection.text}")
     try:
         outcome = conform(info.level, getattr(scenario, name)(run))
     except Exception as error:

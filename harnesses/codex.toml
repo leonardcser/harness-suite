@@ -73,6 +73,7 @@ args = ["-c", "model_providers.suite.http_headers={ X-Suite-Header = ${value_jso
 
 # The sandbox lets commands read, not write.
 [settings.read-only]
+mode = "read-only sandbox"
 base_args = ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "${model}", "-"]
 
 # The project's own MCP config, as a cloned repository can hold it.

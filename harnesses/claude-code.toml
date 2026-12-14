@@ -68,6 +68,7 @@ base_args = ["--print", "--model", "${model}", "--permission-mode", "default"]
 args = ["--append-system-prompt", "${value}"]
 # Plan mode: the agent may read, not change anything.
 [settings.read-only]
+mode = "plan"
 base_args = ["--print", "--model", "${model}", "--permission-mode", "plan"]
 
 [settings.headers]

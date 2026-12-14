@@ -65,11 +65,11 @@ class ToolLoop(Scenario):
         "The model reasons, then calls the tool. While the tool loop runs, the next"
         " request must carry that reasoning as it came: Anthropic thinking and"
         " `redacted_thinking` blocks in order with their signatures, Responses reasoning"
-        " items with their encrypted content, and Chat `reasoning_content` (DeepSeek,"
-        " Kimi, GLM and MiniMax require it). The real APIs reject a tool loop that"
-        " drops or changes it. Variants: reasoning shown as text, `redacted` (opaque"
-        " data), `omitted` (an Anthropic signature with empty text), two reasoning"
-        " steps in one turn. A request the API rejects fails the check."
+        " items with their encrypted content, and Chat `reasoning_content` for"
+        " thinking models that require replay. The local provider enforces these"
+        " rules. Variants: reasoning shown as text, `redacted` (opaque data),"
+        " `omitted` (an Anthropic signature with empty text), two reasoning steps"
+        " in one turn."
     )
     tools = True
     variants = ("shown", "redacted", "omitted", "interleaved", "late-encrypted")
@@ -136,7 +136,7 @@ class ToolLoop(Scenario):
 
 class Cut(Scenario):
     id = "reasoning.cut"
-    title = "A reply cut in its reasoning leaves a history the API accepts"
+    title = "Interrupted reasoning leaves a history the local provider accepts"
     description = (
         "The reply streams reasoning and breaks off before the reasoning ends,"
         " with the API's overloaded error, so the agent holds part of it, with no"

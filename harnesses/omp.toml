@@ -83,6 +83,7 @@ base_args = ["--print", "--model", "suite/${model}", "--approval-mode", "always-
 args = ["--append-system-prompt=${value}"]
 # Only the read-only tools.
 [settings.read-only]
+mode = "read-only tool selection"
 args = ["--tools=read,grep"]
 
 [[settings.headers.files]]

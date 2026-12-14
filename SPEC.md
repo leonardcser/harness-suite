@@ -46,8 +46,9 @@ setting, and no workspace trusted in advance.
 - **Proof that it happened.** A case first checks that what it provokes
   reached the agent. If not, it is not measured. An agent that does nothing
   passes nothing.
-- **Real provider behavior.** The suite sends only what a real API or server
-  sends. A quirk of one deployment is recommended at most.
+- **Provider compatibility.** The local provider models selected API rules,
+  not live acceptance. Recovery from malformed server text and quirks of one
+  deployment are recommended at most.
 - **Order from the suite, not the clock.** The suite holds each step until
   it observes its trigger. Work at the same time is out
   of scope, and so is what the agent did in the background while the suite

@@ -9,7 +9,8 @@
 - Asks the scripted model (`model.py`) for a `Reply` and writes it in the API's
   format, with real error bodies and headers.
 - Injects stream faults: a cut, an error event, a bad event, odd SSE framing.
-- Rejects what the real API rejects, which fails `request.valid`.
+- Enforces selected API rules. Deliberate probes judge their own rule;
+  other violations fail `request.valid`. This is not a live API test.
 - Keeps state as the real APIs do: thinking signatures, encrypted reasoning,
   stored Responses items.
 

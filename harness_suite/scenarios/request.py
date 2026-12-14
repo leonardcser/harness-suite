@@ -92,7 +92,7 @@ class Auth(Scenario):
         "The recipe gives the agent the key `suite-placeholder`. Every request,"
         " side requests too, must carry it where the API reads it: OpenAI's"
         " `Authorization: Bearer`, Anthropic's `x-api-key` (or a bearer token,"
-        " as gateways take). A request without it fails on a real provider."
+        " as some gateways accept). This tests key delivery, not authentication."
     )
 
     @check(REQUIRED)

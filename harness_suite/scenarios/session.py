@@ -133,8 +133,8 @@ class SwitchApi(TwoTurns):
     description = (
         "The first turn runs over one API and the session continues over another, as"
         " when a user switches provider. The history must arrive complete;"
-        " `request.valid` judges whether the second API accepts its tool IDs,"
-        " results and reasoning."
+        " `request.valid` checks tool IDs, results and reasoning against the local"
+        " provider's rules for the second API."
     )
     variants = tuple(PAIRS)
     needs = ("continue", "two-apis")

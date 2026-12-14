@@ -52,6 +52,7 @@ arguments = { file_path = "${path}", old_string = "${old}", new_string = "${new}
 [settings.normal-mode]
 base_args = ["--model", "suite"]
 [settings.read-only]
+mode = "plan"
 base_args = ["--model", "suite", "--permission-mode", "plan"]
 [settings.json]
 args = ["--output-format", "json"]

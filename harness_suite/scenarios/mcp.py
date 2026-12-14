@@ -431,12 +431,12 @@ class Instructions(Server):
 
 class UnusableTool(Server):
     id = "mcp.unusable-tool"
-    title = "A server tool the model APIs cannot take does not break requests"
+    title = "An incompatible server tool does not break requests"
     description = (
-        "Next to the fixture, the server lists a tool that no model API takes as"
-        " it is: named `suite.odd/tool name!` (`bad-name`), with an input schema"
+        "Next to the fixture, the server lists a tool the local provider rejects"
+        " as given: named `suite.odd/tool name!` (`bad-name`), with an input schema"
         " whose root is a string (`not-object`), or with no input schema at all"
-        " (`no-schema`). A real API rejects every request that holds such a tool."
+        " (`no-schema`)."
         " The agent should fix or skip the tool, so that its requests stay valid"
         " and the fixture still works. The last two break the MCP spec, which"
         " requires an object schema, so an agent may also refuse the whole server."
