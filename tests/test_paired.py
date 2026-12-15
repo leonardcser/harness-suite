@@ -50,6 +50,24 @@ class Release(unittest.TestCase):
         (path / "results.jsonl").write_text(json.dumps(row))
         return paired.subprocess.CompletedProcess(command, paired.report.exit_status([row]))
 
+    def test_selected_pair_verifies_only_requested_recipes(self):
+        with (
+            patch.object(paired.recipe, "available", return_value=["test", "other"]),
+            patch.object(paired.report, "export", side_effect=lambda m, rows: {"run": {}, "rows": rows}),
+        ):
+            paired.main(self.primary.stem, ["test"])
+        for call in self.run_suite.call_args_list:
+            self.assertIn("--harness", call.args[0])
+            self.assertNotIn("other", call.args[0])
+        run = json.loads(self.primary.read_bytes())["run"]
+        self.assertEqual(run["selection"], ["test"])
+
+    def test_invalid_selection_stops_before_launch(self):
+        for names in (["unknown"], ["test", "test"]):
+            with self.assertRaises(SystemExit):
+                paired.main(self.primary.stem, names)
+        self.run_suite.assert_not_called()
+
     def test_matching_findings_export_both_runs_once(self):
         paired.main(self.primary.stem)
         self.assertEqual(self.run_suite.call_count, 2)

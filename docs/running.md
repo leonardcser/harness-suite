@@ -21,6 +21,25 @@ uv run python -m harness_suite report results/RUN --details
 uv run python -m harness_suite export results/RUN RUN.json
 ```
 
+## One harness or a comparison
+
+```sh
+uv run python -m harness_suite images freehand pi
+uv run python -m harness_suite run --harness freehand --harness pi --check all
+uv run python -m dev.paired YYYY-MM-DD-ab freehand pi
+```
+
+For Freehand alone, remove `--harness pi` from `run` and `pi` from the other
+commands. `--harness` also accepts paths to local TOML files. The comparison
+counts each shared variant once, only if all its measured routes have a grade
+for each harness. Routes can differ between harnesses.
+
+The last command is for verified pairs: add
+recipes to `harnesses/`, commit them locally and use their names. It builds
+the plan and checks the evidence for exactly those harnesses, twice. An
+excluded selection stops the export. No other images are needed. Selected
+pairs are for local comparison only; publish a complete pair without names.
+
 ## Manual release
 
 Run `uv run python -m dev.paired YYYY-MM-DD` from a clean checkout with the

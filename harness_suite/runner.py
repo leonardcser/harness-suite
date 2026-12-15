@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import engine, limits, live
-from .recipe import ROOT, Recipe
+from .recipe import ROOT, Recipe, available
 from .sandbox import Container, Host, image_exists, warm
 from .scenario import Scenario
 from .scenarios import all_scenarios
@@ -284,6 +284,7 @@ def run(
             for r in recipes
         },
         **({"profile": "core"} if core else {}),
+        **({"selection": sorted(named)} if set(named) != set(available()) or host or commands else {}),
     }
     (output / "run.json").write_text(json.dumps(manifest, indent=2))
     batch = Batch(output, factories, jobs, len(prompts) + len(baselines) + len(rest))

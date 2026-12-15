@@ -95,6 +95,17 @@ def totals(rows: list[dict], agents: list[str]) -> str:
             f" {counts['unsupported']:>3} unsupported, {counts['label']:>3} info, {counts['skip']:>3} not fully measured,"
             f" {counts['error']:>3} suite errors"
         )
+    if len(agents) > 1:
+        shared = [
+            per
+            for per in table.values()
+            if all(per.get(a) and all(r["result"] in {"pass", "fail", "gap"} for r in per[a]) for a in agents)
+        ]
+        lines.append(f"Fully graded by all: {len(shared)} variants")
+        if shared:
+            for agent in agents:
+                passed = sum(all(r["result"] == "pass" for r in per[agent]) for per in shared)
+                lines.append(f"  {agent:<14} {passed}/{len(shared)} passed")
     return "\n".join(lines)
 
 
@@ -194,7 +205,7 @@ def export(manifest: dict, rows: list[dict]) -> dict:
     return {
         "run": {
             k: manifest[k]
-            for k in ("started", "finished", "commit", "source_sha256", "profile", "excluded")
+            for k in ("started", "finished", "commit", "source_sha256", "profile", "selection", "excluded")
             if k in manifest
         },
         "harnesses": {

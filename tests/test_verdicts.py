@@ -257,6 +257,15 @@ class Deadline(unittest.TestCase):
 
 
 class RunVerdict(unittest.TestCase):
+    def test_comparison_only_counts_fully_shared_variants_once(self):
+        row = dict(harness="a", check="c", variant="v", result="pass")
+        rows = [row, row, dict(row, harness="b", result="gap"), dict(row, variant="other")]
+        totals = report.totals(rows, ["a", "b"])
+        self.assertIn("1/1 passed", totals)
+        self.assertIn("0/1 passed", totals)
+        rows.append(dict(row, result="skip"))
+        self.assertIn("Fully graded by all: 0 variants", report.totals(rows, ["a", "b"]))
+
     def test_mixed_coverage_does_not_count_as_a_full_pass(self):
         row = dict(level="required", harness="agent", check="example", variant="default", tools="none")
         rows = [
