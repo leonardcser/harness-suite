@@ -23,6 +23,17 @@ VARIABLES = {
 
 
 class Settings(unittest.TestCase):
+    def test_fixed_session_api_still_allows_same_api_continuation(self):
+        from harness_suite import engine
+        from harness_suite.scenarios.session import Continue, SwitchApi
+
+        agent = recipe.load(str(Path(__file__).with_name("fake.toml")))
+        switch = SwitchApi("chat-to-anthropic", "chat", "native", agent)
+        self.assertIsNone(engine.requirement(switch))
+        agent.data["unsupported"] = {"switch-api": "Sessions keep the original API."}
+        self.assertEqual(engine.requirement(switch).result, "unsupported")
+        self.assertIsNone(engine.requirement(Continue("same-model", "chat", "native", agent)))
+
     def test_restricted_launch_names_its_mode(self):
         for name in recipe.available():
             agent = recipe.load(name)

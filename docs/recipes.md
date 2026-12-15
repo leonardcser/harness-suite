@@ -75,6 +75,7 @@ json = { trusted = ["${workspace}"] }
 [unsupported]                                # settings, tools or features it lacks, with the source
 effort = "example has no effort setting"
 images = "example sends only text to the model"
+switch-api = "example always resumes sessions on their original API"
 ```
 
 ## Placeholders

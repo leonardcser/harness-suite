@@ -138,6 +138,7 @@ class SwitchApi(TwoTurns):
     )
     variants = tuple(PAIRS)
     needs = ("continue", "two-apis")
+    features = ("switch-api",)
 
     def unsupported(self):
         missing = [api for api in PAIRS[self.variant] if api not in self.recipe.apis]

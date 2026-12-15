@@ -45,5 +45,6 @@ args = ["-c"]
 args = ["--effort", "${value}"]
 
 [unsupported]
+switch-api = "Freehand 0.1.5 cli.py ignores --provider and --api-base on resume; the session keeps its original API."
 normal-mode = "Headless Freehand runs shell commands without asking. Folder trust only controls instructions and skills."
 read-only = "Freehand has no built-in read-only mode."
