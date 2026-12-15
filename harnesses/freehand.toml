@@ -33,6 +33,22 @@ base = "${provider_url}"
 path = "${home}/.freehand/config.json"
 json = { projects = { "${workspace}" = "trusted" } }
 
+[[mcp.stdio.files]]
+path = "${home}/.freehand/config.json"
+json = { mcp_servers = { "${server}" = { command = "${python}", args = ["${fixture}", "mcp", "${fixture_dir}", "${server}"] } } }
+[[mcp.http.files]]
+path = "${home}/.freehand/config.json"
+json = { mcp_servers = { "${server}" = { url = "${server_url}" } } }
+
+# Freehand discovers and calls MCP tools through its Bash tool.
+[[mcp.bootstrap]]
+name = "bash"
+arguments = { command = "freehand mcp tools ${server}", description = "List server tools" }
+[mcp.route]
+tool = "bash"
+find = '\bsuite_fixture\s+Harness Suite fixture\.[^\n]*Server (${server})\.'
+arguments = { command = "freehand mcp call ${route} suite_fixture - <<'SUITE_ARGUMENTS'\n${arguments_json}\nSUITE_ARGUMENTS", description = "Run the suite fixture" }
+
 [native.shell]
 name = "bash"
 arguments = { command = "${command}", description = "Run command" }
