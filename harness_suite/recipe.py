@@ -1,21 +1,30 @@
 """Harness recipes: data that tells the suite how to launch a harness.
 
-A recipe only connects a harness to the fake provider and the fixture tool.
-It must not change the harness's own policies (retry, compaction, limits).
+A recipe is one TOML file, wherever its owner keeps it. It only connects a
+harness to the fake provider and the fixture tool. It must not change the
+harness's own policies (retry, compaction, limits). The suite finds the
+harness's version and its shell and file tools itself (see `discover`).
 """
 
 import json
 import re
+import shlex
 import string
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from .fixture import API_KEY
+
 APIS = ("chat", "responses", "anthropic")
 TRANSPORTS = ("stdio", "http", "sse")  # How an agent reaches an MCP server: `[mcp.TRANSPORT]`.
 MODELS = ("suite-model", "suite-model-b")
 MAX_OUTPUT = 32768
+NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+KEYS = {
+    "name", "command", "input", "args", "prompt_flag", "instructions", "image_input", "variables", "environment",
+    "files", "apis", "mcp", "native", "settings", "unsupported",
+}  # fmt: skip
 
 
 def render(value, variables: dict):
@@ -70,37 +79,17 @@ def file_mode(spec: dict) -> str:
 
 @dataclass(frozen=True)
 class Recipe:
-    path: Path
+    source: str  # The text the recipe came from: its file, or the start command.
     data: dict
+    version: str = "unknown"  # What the harness reports.
 
     @property
     def name(self) -> str:
         return self.data["name"]
 
     @property
-    def title(self) -> str:
-        """The name people know the agent by."""
-        return self.data.get("title", self.name)
-
-    @property
-    def about(self) -> dict:
-        """The agent as an export shows it: its name, and where its releases
-        are."""
-        return {"title": self.title, "repo": self.data.get("repo"), "tag_prefix": self.data.get("tag_prefix", "v")}
-
-    @property
-    def version(self) -> str:
-        return self.data.get("version", "")
-
-    @property
-    def install(self) -> dict | None:
-        """How `images` installs the harness in its image (see images.py)."""
-        return self.data.get("install")
-
-    @property
-    def image(self) -> str | None:
-        """The pinned image the harness runs in, if the recipe installs it."""
-        return f"harness-suite-{self.name}:{self.version}" if self.install else None
+    def command(self) -> list[str]:
+        return self.data["command"]
 
     @property
     def apis(self) -> tuple[str, ...]:
@@ -108,7 +97,14 @@ class Recipe:
 
     @property
     def native(self) -> dict:
+        """The agent's own tools, by what they do: "shell", "read", "write",
+        "edit" and "subagent"."""
         return self.data.get("native", {})
+
+    def learned(self, version: str, native: dict) -> "Recipe":
+        """The recipe with what the suite found out about the harness. A tool
+        that the recipe names itself stays."""
+        return replace(self, version=version, data={**self.data, "native": {**native, **self.native}})
 
     @property
     def subagent(self) -> list[dict]:
@@ -146,6 +142,12 @@ class Recipe:
             return True
         return self.data.get("unsupported", {}).get(setting, False)
 
+    @property
+    def trust(self) -> dict[str, str]:
+        """The launch settings of a user who trusts the workspace, where the
+        agent has to be told."""
+        return {"workspace-trust": "suite"} if self.supports("workspace-trust") is True else {}
+
     def lacks(self, feature: str) -> str | None:
         """Why the agent lacks a feature it has unless its recipe says so,
         such as images: the reason `[unsupported]` documents, or None."""
@@ -175,7 +177,7 @@ class Recipe:
         name and, over HTTP, its `${server_url}`. JSON files that layers write
         to one path merge."""
         data, scope = self.data, self.data["apis"][api]
-        variables = dict(variables)
+        variables = {**variables, "prompt": prompt}
         for key, value in {**data.get("variables", {}), **scope.get("variables", {})}.items():
             variables[key] = render(value, variables)
         # Each layer with its own variables: a setting's ${value}, or a
@@ -197,7 +199,7 @@ class Recipe:
         # replace them; the last such setting wins.
         base = data.get("args", []), {}
         base = next(((layer["base_args"], extra) for layer, extra in reversed(layers) if "base_args" in layer), base)
-        argv = [*data["command"], *words(render(base[0], variables | base[1]))]
+        argv = [*self.command, *words(render(base[0], variables | base[1]))]
         environment: dict = {}
         files: list = []
         documents: dict[str, dict] = {}  # Path: the JSON that layers merge into it.
@@ -229,23 +231,49 @@ def without_args(layer: dict) -> dict:
     return {key: value for key, value in layer.items() if key != "args"}
 
 
-def load(name: str) -> Recipe:
-    path = Path(name)
-    if path.suffix != ".toml":
-        path = ROOT / "harnesses" / f"{name}.toml"
-    data = tomllib.loads(path.read_text())
-    if not re.fullmatch(r"[a-z0-9-]+", data.get("name", "")):
+def load(path: str | Path) -> Recipe:
+    path = Path(path)
+    source = path.read_text()
+    data = tomllib.loads(source)
+    if not NAME.fullmatch(data.get("name", "")):
         raise ValueError(f"{path}: name must be lowercase letters, digits, dashes")
-    if not data.get("command") or not set(data.get("apis", {})) <= set(APIS):
+    if not data.get("command") or not data.get("apis") or not set(data["apis"]) <= set(APIS):
         raise ValueError(f"{path}: needs a command and apis from {APIS}")
-    if "install" in data:
-        install = data["install"]
-        if not install.get("command") or not data.get("version"):
-            raise ValueError(f"{path}: [install] needs a command and the recipe a version")
-        if install.get("files") and not install.get("installer"):
-            raise ValueError(f"{path}: [install].files needs an installer")
-    return Recipe(path.resolve(), data)
+    if unknown := data.keys() - KEYS:
+        raise ValueError(f"{path}: unknown keys: {', '.join(sorted(unknown))}")
+    # The report names the restriction, and two servers must not share an entry.
+    if "mode" not in data.get("settings", {}).get("read-only", {"mode": ""}):
+        raise ValueError(f"{path}: [settings.read-only] needs a mode")
+    for transport in data.get("mcp", {}).keys() & set(TRANSPORTS):
+        needed = ("${server}",) if transport == "stdio" else ("${server}", "${server_url}")
+        if not all(name in re.sub(r"_json}", "}", json.dumps(data["mcp"][transport])) for name in needed):
+            raise ValueError(f"{path}: [mcp.{transport}] needs {' and '.join(needed)}")
+    return Recipe(source, data)
 
 
-def available() -> list[str]:
-    return sorted(path.stem for path in (ROOT / "harnesses").glob("*.toml"))
+def from_command(line: str, api: str) -> Recipe:
+    """A recipe for a harness that takes its provider from the usual
+    environment variables. It reads the prompt from stdin, unless its command
+    has a place for ${prompt} or ${prompt_file}."""
+    words = shlex.split(line)
+    if not words:
+        raise ValueError("The start command is empty")
+    # The program, such as `python agent.py`, ends at its first option.
+    end = next((n for n, word in enumerate(words) if n and (word.startswith("-") or "${" in word)), len(words))
+    name = re.sub(r"[^a-z0-9]+", "-", Path(words[end - 1]).stem.lower()).strip("-")
+    data = {
+        "name": name or "agent",
+        "command": words[:end],
+        "args": words[end:],
+        "input": "file" if "${prompt" in line else "stdin",
+        "environment": {
+            "OPENAI_BASE_URL": "${provider_url}/v1",
+            "OPENAI_API_KEY": API_KEY,
+            "OPENAI_MODEL": "${model}",
+            "ANTHROPIC_BASE_URL": "${provider_url}",
+            "ANTHROPIC_API_KEY": API_KEY,
+            "ANTHROPIC_MODEL": "${model}",
+        },
+        "apis": {api: {}},
+    }
+    return Recipe(line, data)

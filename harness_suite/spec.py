@@ -4,7 +4,7 @@ the check ID of each case the suite measures."""
 import re
 from pathlib import Path
 
-PATH = Path(__file__).resolve().parent.parent / "SPEC.md"
+PATH = Path(__file__).resolve().parent / "SPEC.md"
 AREA = re.compile(r"^## (\d+)\. (.+)$")
 SECTION = re.compile(r"^### (\d+\.\d+) (.+)$")
 CHECK = re.compile(r"`([a-z0-9.-]+)`")

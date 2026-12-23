@@ -35,7 +35,13 @@ and levels. Each export includes the descriptions for that revision.
 
 A case holds for any agent, however it is built or words things. A recipe sets
 the agent up as a user would: plain output, a JSON mode only through its `json`
-setting, and no workspace trusted in advance.
+setting, and no workspace trusted in advance. The cases about a project's
+instructions apply the recipe's `workspace-trust` setting, as a user who trusts
+the project.
+
+The suite knows no agent. It finds an agent's version and tools by itself: it
+calls the tools the agent offers the model and keeps those with the right
+effect. What it cannot find, and the recipe does not name, is not measured.
 
 - **Known in advance.** The behavior to provoke and the assertion come before
   the code.

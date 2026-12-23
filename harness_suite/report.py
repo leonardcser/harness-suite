@@ -3,7 +3,7 @@
 import json
 from collections import defaultdict
 
-from . import recipe, spec
+from . import spec
 from .results import INFO, OPTIONAL, RECOMMENDED, REQUIRED
 from .scenarios import all_checks
 
@@ -163,15 +163,6 @@ def fix_first(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def about(name: str) -> dict:
-    """What the recipe says of the agent, or its name alone once the recipe
-    is gone."""
-    try:
-        return recipe.load(name).about
-    except FileNotFoundError:
-        return {"title": name, "repo": None, "tag_prefix": "v"}
-
-
 def export(manifest: dict, rows: list[dict]) -> dict:
     """The checks, the agents, and every row, for other tools to read."""
     used = defaultdict(set)
@@ -205,12 +196,12 @@ def export(manifest: dict, rows: list[dict]) -> dict:
     return {
         "run": {
             k: manifest[k]
-            for k in ("started", "finished", "commit", "source_sha256", "profile", "selection", "excluded")
+            for k in ("started", "finished", "commit", "source_sha256", "profile", "excluded")
             if k in manifest
         },
         "harnesses": {
-            k: {"version": v["version"], "runs_in": v.get("runs_in"), **about(v.get("name", k))}
-            for k, v in manifest["harnesses"].items()
+            name: {key: harness[key] for key in ("version", "runs_in", "recipe_sha256")}
+            for name, harness in manifest["harnesses"].items()
         },
         "checks": checks,
         "spec": tree,

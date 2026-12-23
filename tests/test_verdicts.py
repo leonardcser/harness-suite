@@ -306,7 +306,7 @@ class RunVerdict(unittest.TestCase):
             redirect_stdout(io.StringIO()),
         ):
             path = Path(folder, "run")
-            self.assertEqual(runner.run(path, [harness], [], host=True, core=True), [])
+            self.assertEqual(runner.run(path, [harness], [], core=True), [])
             manifest, rows = runner.load(path)
             self.assertEqual(rows, [])
             self.assertEqual(manifest["harnesses"], {})
@@ -337,7 +337,7 @@ class RunVerdict(unittest.TestCase):
             patch.object(limits, "wait_for_room"),
             redirect_stdout(io.StringIO()),
         ):
-            rows = runner.run(Path(folder, "run"), [harness], scenarios, apis=["chat"], host=True)
+            rows = runner.run(Path(folder, "run"), [harness], scenarios, apis=["chat"])
         return rows, launched
 
     def test_failed_home_tool_control_excludes_the_agent(self):

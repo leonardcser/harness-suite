@@ -27,6 +27,15 @@ logged in `fixture-calls.jsonl`. It can run slowly, flood output, or print
 invalid bytes. As an MCP server, `fixture.PROFILE` changes the protocol version,
 startup logs, pagination, tool list and client requests.
 
+## Discovery
+
+`discover.py` meets each agent before the checks. It reads the version from
+`--version`. Then it launches the agent once and looks at the tools it offers the
+model. For each kind (shell, read, write, edit) it lists the calls that the tools'
+parameters allow, tries them, and keeps the first with the right effect: the
+fixture ran, the file's text came back, or the file changed as asked. Tool names
+only set the order. The scenarios call the tools it found.
+
 ## Scenarios
 
 A scenario is one class in `scenarios/AREA.py`: a script and its checks.
@@ -54,7 +63,7 @@ class Session(Scenario):
 ## Drivers
 
 `drivers.py` runs the launches, one process each, one after the other.
-`sandbox.py` starts agents on the host or in their container. `live.py` stops
+`sandbox.py` starts agents on the host or in a container. `live.py` stops
 what is left on an error or Ctrl-C.
 
 ## Develop
@@ -70,7 +79,7 @@ uv run ruff check . && uv run ruff format --check .
   and catches a broken one.
 - One test runs every case on the clean fake from its recipe alone, so a new
   agent needs only its TOML file.
-- `dev/compare.py RUN_A RUN_B` lists the checks whose verdict differs between
+- `harness-suite compare RUN_A RUN_B` lists the checks whose verdict differs between
   two runs of the same agents. Investigate disagreements. Fix fixture bugs;
   retain both observations of unstable agent behavior without scoring it.
 - A new check follows

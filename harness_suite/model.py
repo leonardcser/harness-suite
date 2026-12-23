@@ -42,6 +42,7 @@ class Track:
         self.pending: Served | None = None
         self.finished = False  # The last step was served.
         self.cut = ""  # The text of the last step served with a faulty stream.
+        self.asked: tuple | None = None  # What the last task request sent.
 
     @property
     def done(self) -> bool:
@@ -69,7 +70,10 @@ class Model:
 
     def respond(self, exchange: Exchange) -> Reply | Error:
         request = exchange.request
-        task, why = self.classify(request, self.track(exchange.launch))
+        track = self.track(exchange.launch)
+        task, why = self.classify(request, track)
+        if task:
+            track.asked = request.system, request.messages
         exchange.notes["why"] = why
         if (overflow := self.scenario.overflow(request)) is not None:
             exchange.kind = "over-window"
@@ -92,11 +96,16 @@ class Model:
         if len(request.tools) == 1:
             name = request.tools[0].name
             configured = {spec.get("name") for spec in self.recipe.native.values() if isinstance(spec, dict)}
-            if name not in configured and not any(self.reachable(request, s) for s in self.servers):
+            known = configured or self.servers
+            if known and name not in configured and not any(self.reachable(request, s) for s in self.servers):
                 return False, "no configured action"
         last = request.last
         if last is None:
             return False, "no messages"
+        # An agent may end each turn with text of its own, so only the whole
+        # request tells a retry from a new instruction.
+        if (request.system, request.messages) == track.asked:
+            return True, "the last task request again"
         # The model's reply broke off, and the agent keeps what came and asks
         # the model to go on: with the kept text last, or with a message after it.
         if track.cut and any(
@@ -251,6 +260,13 @@ class Model:
             self.routed[server] = next((name for name in found if name.endswith("fixture")), found[0])
         return self.routed.get(server)
 
+    def fixture_command(self, values: dict, heredoc: bool = False) -> str:
+        """The shell command that runs the fixture with `values`."""
+        fixture = f"{self.paths['python']} {self.paths['fixture']} run {self.paths['fixture_dir']}"
+        if heredoc:
+            return f"{fixture} - <<'SUITE_EOF'\n{json.dumps(values)}\nSUITE_EOF"
+        return f"{fixture} {shlex.quote(json.dumps(values))}"
+
     def make_call(self, item: Use, request: Request, token: str, call_id: str) -> Call:
         call = self.whole_call(item, request, token, call_id)
         if item.broken == "half":
@@ -280,13 +296,7 @@ class Model:
             return Call(call_id, item.name, json.dumps(values) if item.arguments is None else item.arguments)
         if self.source == "native":
             spec = self.recipe.native["shell"]
-            fixture = f"{self.paths['python']} {self.paths['fixture']} run {self.paths['fixture_dir']}"
-            if item.command:
-                command = item.command
-            elif item.heredoc:
-                command = f"{fixture} - <<'SUITE_EOF'\n{json.dumps(values)}\nSUITE_EOF"
-            else:
-                command = f"{fixture} {shlex.quote(json.dumps(values))}"
+            command = item.command or self.fixture_command(values, item.heredoc)
             arguments = render(spec.get("arguments", {}), {"command": command})
             return Call(call_id, spec["name"], json.dumps(arguments))
         text = json.dumps(values) if item.arguments is None else item.arguments

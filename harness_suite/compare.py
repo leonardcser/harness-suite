@@ -1,13 +1,10 @@
-"""List the checks whose verdict differs between runs of the same agents.
+"""The checks whose verdict differs between runs of the same agents.
 
-    uv run python dev/compare.py results/RUN_A results/RUN_B [...]
-
-Exit status 1 reports any difference for investigation. A paired release
-keeps both observations and excludes unstable verdicts from grading.
+Exit status 1 reports any difference for investigation. A pair keeps both
+observations and excludes unstable verdicts from grading.
 """
 
 import json
-import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -45,10 +42,10 @@ def paired_rows(first: list[dict], repeat: list[dict]) -> list[dict]:
     return resolved
 
 
-def main(runs: list[str]) -> int:
+def main(runs: list[Path]) -> int:
     seen: dict[tuple, dict[int, str]] = defaultdict(dict)
     for index, run in enumerate(runs):
-        for text in (Path(run) / "results.jsonl").read_text().splitlines():
+        for text in (run / "results.jsonl").read_text().splitlines():
             if text:
                 row = json.loads(text)
                 key = identity(row)
@@ -64,9 +61,3 @@ def main(runs: list[str]) -> int:
         print(f"{harness} {api}/{tools} {case} {check}: {said}")
     print(f"{differ} of {len(seen)} verdicts differ.")
     return 1 if differ else 0
-
-
-if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        sys.exit(__doc__)
-    sys.exit(main(sys.argv[1:]))

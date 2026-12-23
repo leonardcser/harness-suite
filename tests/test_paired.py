@@ -5,7 +5,7 @@ from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
 
-from dev import paired
+from harness_suite import paired
 
 
 class Release(unittest.TestCase):
@@ -13,10 +13,8 @@ class Release(unittest.TestCase):
         self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
         self.enterContext(patch.object(paired.runner, "commit", return_value="a" * 40))
         self.enterContext(patch.object(paired.runner, "source_hash", return_value="b" * 64))
-        self.enterContext(patch.object(paired.recipe, "available", return_value=["test"]))
-        self.enterContext(
-            patch.object(paired, "full_plan", return_value=({("test", "chat", "none", "c/a", "c", "a")}, {}))
-        )
+        self.enterContext(patch.object(paired, "full_plan", return_value={("test", "chat", "none", "c/a", "c", "a")}))
+        Path("test.toml").write_text('name = "test"\ncommand = ["test"]\n[apis.chat]\n')
         self.enterContext(patch.object(paired.report, "export", side_effect=lambda manifest, rows: rows))
         self.run_suite = self.enterContext(patch.object(paired.subprocess, "run", side_effect=self.launch))
         self.repeat = "fail"
@@ -27,7 +25,12 @@ class Release(unittest.TestCase):
         path.mkdir(parents=True)
         result = self.repeat if path.name.endswith("-repeat") else "fail"
         manifest = dict(
-            started="start", finished="end", commit="a" * 40, source_sha256="b" * 64, cases=1, harnesses={"test": {}}
+            started="start",
+            finished="end",
+            commit="a" * 40,
+            source_sha256="b" * 64,
+            cases=1,
+            harnesses={"test": {"version": "1.0", "tools": {}}},
         )
         row = dict(
             harness="test",
@@ -50,35 +53,33 @@ class Release(unittest.TestCase):
         (path / "results.jsonl").write_text(json.dumps(row))
         return paired.subprocess.CompletedProcess(command, paired.report.exit_status([row]))
 
-    def test_selected_pair_verifies_only_requested_recipes(self):
-        with (
-            patch.object(paired.recipe, "available", return_value=["test", "other"]),
-            patch.object(paired.report, "export", side_effect=lambda m, rows: {"run": {}, "rows": rows}),
-        ):
-            paired.main(self.primary.stem, ["test"])
+    def pair(self):
+        paired.main(self.primary.stem, ["test.toml"], {"test": "test:1.0"})
+
+    def test_both_runs_test_the_same_recipe_in_the_same_image(self):
+        self.pair()
         for call in self.run_suite.call_args_list:
-            self.assertIn("--harness", call.args[0])
-            self.assertNotIn("other", call.args[0])
-        run = json.loads(self.primary.read_bytes())["run"]
-        self.assertEqual(run["selection"], ["test"])
+            words = call.args[0]
+            self.assertEqual(words[words.index("--harness") + 1], "test.toml")
+            self.assertEqual(words[words.index("--image") + 1], "test=test:1.0")
 
     def test_invalid_selection_stops_before_launch(self):
-        for names in (["unknown"], ["test", "test"]):
+        for files in ([], ["test.toml", "test.toml"]):
             with self.assertRaises(SystemExit):
-                paired.main(self.primary.stem, names)
+                paired.main(self.primary.stem, files, {})
         self.run_suite.assert_not_called()
 
     def test_matching_findings_export_both_runs_once(self):
-        paired.main(self.primary.stem)
+        self.pair()
         self.assertEqual(self.run_suite.call_count, 2)
         self.assertEqual(self.primary.read_bytes(), self.primary.with_name("2026-01-01-repeat.json").read_bytes())
         with self.assertRaises(SystemExit):
-            paired.main(self.primary.stem)
+            self.pair()
         self.assertEqual(self.run_suite.call_count, 2)
 
     def test_disagreement_preserves_both_exports_without_picking_a_winner(self):
         self.repeat = "skip"
-        paired.main(self.primary.stem)
+        self.pair()
         first = json.loads(self.primary.read_bytes())
         repeat = json.loads(self.primary.with_name("2026-01-01-repeat.json").read_bytes())
         resolved = paired.compare.paired_rows(first, repeat)
@@ -122,11 +123,11 @@ class Release(unittest.TestCase):
     def test_suite_errors_block_export(self):
         self.repeat = "error"
         with self.assertRaisesRegex(SystemExit, "suite error"):
-            paired.main(self.primary.stem)
+            self.pair()
         self.assertFalse(self.primary.exists())
 
     def test_same_missing_planned_check_blocks_export(self):
-        with patch.object(paired, "full_plan", return_value=({("test", "chat", "none", "c/a", "other", "a")}, {})):
-            with self.assertRaisesRegex(SystemExit, "incomplete plan"):
-                paired.main(self.primary.stem)
+        with patch.object(paired, "full_plan", return_value={("test", "chat", "none", "c/a", "other", "a")}):
+            with self.assertRaisesRegex(SystemExit, "Incomplete plan"):
+                self.pair()
         self.assertFalse(self.primary.exists())

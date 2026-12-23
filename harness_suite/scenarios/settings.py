@@ -231,7 +231,9 @@ class BrokenFile(Scenario):
     silent = True  # It may stop before any request.
 
     def launches(self):
-        return [Launch(), Launch(broken_file=True)]
+        # An agent may keep nothing but the user's trust in a file.
+        trust = self.recipe.trust
+        return [Launch(settings=trust), Launch(settings=trust, broken_file=True)]
 
     def script(self):
         return [DONE, DONE]

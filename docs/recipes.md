@@ -1,24 +1,18 @@
-# Add a harness
+# Write a recipe
 
-A harness is one TOML file in `harnesses/`. A recipe only connects the agent to
+A recipe is one TOML file, wherever you keep it. It only connects the agent to
 the suite. It must not change the agent's own behavior or trust the workspace.
+Only `name`, `command` and one table in `apis` are required. An unknown key is an
+error.
 
 ## Format
 
 ```toml
 name = "example"
-title = "Example"                            # the name by default
-repo = "https://github.com/example/example"  # links each version to its release
-# tag_prefix = "v"                           # before the version in a release tag
-version = "1.2.0"
 command = ["example"]
 instructions = ["AGENTS.md"]                 # the workspace files it reads
 input = "stdin"                              # or "argv", or read ${prompt_file}
 args = ["--print", "--model", "${model}"]
-
-[install]                                    # the image; without it, the harness runs on the host
-installer = "https://example.com/install.sh" # frozen in installers/example.sh
-command = "curl -fsSL ${installers}/example.sh | sh -s -- ${version}"
 
 [apis.chat.variables]
 base = "${provider_url}/v1"
@@ -39,11 +33,6 @@ json = { servers = { "${server}" = { command = "${python}", args = ["${fixture}"
 path = "${home}/.example/mcp.json"
 json = { servers = { "${server}" = { url = "${server_url}" } } }
 
-[native.shell]                               # the harness's own shell tool
-name = "bash"
-arguments = { command = "${command}" }
-# [native.read], [native.write], [native.edit]: its file tools, with ${path},
-# ${content}, ${old} and ${new}
 [native.subagent]                            # its sub-agent tool, with ${prompt}
 name = "task"
 arguments = { prompt = "${prompt}" }
@@ -61,13 +50,10 @@ base_args = ["--print", "--plan", "--model", "${model}"]   # replace the base ar
 base_args = ["--print", "--model", "${model}"]   # without the flag that skips every prompt
 [settings.json]                              # its machine-readable output, for cli.json
 args = ["--format", "json"]
-[[settings.untrusted.files]]                 # undo the base files' trust, for workspace checks
-path = "${home}/.example/trust.json"
-json = { trusted = [] }
 [[settings.workspace-mcp.files]]             # a project MCP config, as a cloned repository holds it
 path = "${workspace}/.example/mcp.json"
 json = { servers = { "${value}" = { command = "${python}", args = ["${fixture}", "mcp", "${fixture_dir}", "${value}"] } } }
-[[settings.workspace-trust.files]]           # the user trusts the workspace
+[[settings.workspace-trust.files]]           # the user trusts the workspace, for its instructions too
 path = "${home}/.example/trust.json"
 merge = true                                 # merge into the file the harness keeps
 json = { trusted = ["${workspace}"] }
@@ -83,6 +69,7 @@ switch-api = "example always resumes sessions on their original API"
 | Placeholder                           | Value                          |
 | ------------------------------------- | ------------------------------ |
 | `home`, `workspace`, `prompt_file`    | Paths of the run               |
+| `prompt`                              | The prompt, in `args`          |
 | `provider_url`, `model`, `model_b`    | The scripted provider          |
 | `context_window`, `max_output_tokens` | Limits of the scenario         |
 | `python`, `fixture`, `fixture_dir`    | The fixture tool               |
@@ -104,6 +91,20 @@ images. Without a claim, a missing image alone is not a failure.
 
 JSON files from several layers merge, so each MCP server adds its own entry.
 
+## Tools
+
+The suite finds the agent's shell, read, write and edit tools by itself. Name one
+only when the suite cannot find it, or must call it in a special way:
+
+```toml
+[native.shell]                               # or read, write, edit
+name = "shell"
+arguments = { command = "${command}", wait_ms = 300000 }
+```
+
+The file tools take `${path}`, `${content}`, `${old}` and `${new}`. `run.json`
+lists the tools that a run used.
+
 ## MCP
 
 - A missing template means not configured. Use `[unsupported]` entries such as
@@ -113,12 +114,5 @@ JSON files from several layers merge, so each MCP server adds its own entry.
 - If it hides them behind its own tool, `[mcp.route]` says how to reach a server
   through it.
 
-See `claude-code.toml`, `omp.toml` and `fx.toml`.
-
-## Image
-
-Give the recipe an `[install]` with a version-pinned `command`, then run
-`python -m harness_suite images NAME`. If the command uses a bootstrap script,
-set `installer` to its URL. A new version freezes that script in `installers/`.
-A recipe that installs directly from a versioned package or release can omit
-`installer`.
+For examples, see `claude-code`, `omp` and `fx` in
+[harness-lab](https://github.com/leonardcser/harness-lab/tree/main/harnesses).

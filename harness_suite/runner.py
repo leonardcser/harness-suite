@@ -6,13 +6,16 @@ import subprocess
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import engine, limits, live
-from .recipe import ROOT, Recipe, available
+from . import discover, engine, limits, live
+from .recipe import Recipe
 from .sandbox import Container, Host, image_exists, warm
 from .scenario import Scenario
 from .scenarios import all_scenarios
+
+PACKAGE = Path(__file__).resolve().parent
 
 # The core every agent runs the same way, for a comparison: checks a black box
 # judges from structural evidence alone, by check and variant.
@@ -31,6 +34,8 @@ CORE = {
 # every other tool check builds on.
 PROMPT_CONTROL = ("cli.answer", "unicode")
 BASELINE = ("tools.round-trip", "text")
+# Why a run leaves out an agent that has nothing to call.
+NO_ROUTE = "No API and tool source runs the plain prompt and the plain tool call."
 
 
 def routes(recipe: Recipe, apis=None, sources=None) -> list[tuple[str, str]]:
@@ -83,7 +88,7 @@ def plan(
     for recipe in recipes:
         ways = routes(recipe, apis, sources)
         if (start := home(recipe, ways)) is None:
-            excluded[recipe.name] = "No configured API and tool source runs the plain prompt and the plain tool call."
+            excluded[recipe.name] = NO_ROUTE
             continue
         homes[recipe.name] = start
         ways = [start, *(w for w in ways if w != start)]
@@ -106,50 +111,71 @@ def scenario_named(name: str) -> type[Scenario]:
 
 def commit() -> str | None:
     try:
-        clean = not subprocess.check_output(
-            ["git", "-C", str(ROOT), "status", "--porcelain", "harness_suite", "harnesses"], text=True
-        )
-        head = subprocess.check_output(
-            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL
-        ).strip()
+        git = ["git", "-C", str(PACKAGE)]
+        clean = not subprocess.check_output([*git, "status", "--porcelain", "."], text=True)
+        head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
         return head if clean else head + "-dirty"
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
 
 
 def source_hash() -> str:
+    """The hash of the suite's own code. A run lists each recipe's hash."""
     digest = hashlib.sha256()
-    for path in sorted((ROOT / "harness_suite").rglob("*.py")) + sorted((ROOT / "harnesses").glob("*.toml")):
-        digest.update(str(path.relative_to(ROOT)).encode())
+    for path in sorted(PACKAGE.rglob("*.py")):
+        digest.update(str(path.relative_to(PACKAGE.parent)).encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
-def sandboxes(recipes: list[Recipe], host: bool, commands: dict) -> dict:
+def sandboxes(recipes: list[Recipe], images: dict[str, str], commands: dict[str, list[str]]) -> dict:
     """Per agent: (sandbox factory or the reason it cannot run, where it
-    runs). A recipe without an image runs on the host, from PATH."""
+    runs). An agent without an image runs on the host."""
     found = {}
     for recipe in recipes:
-        if host or recipe.name in commands or not recipe.image:
+        image = images.get(recipe.name)
+        if image is None:
             command = commands.get(recipe.name, [])
             found[recipe.name] = (lambda command=command: Host(command)), "host"
-        elif image_exists(recipe.image):
-            reason = warm(recipe.image)
-            found[recipe.name] = reason or (lambda image=recipe.image: Container(image)), recipe.image
+        elif image_exists(image):
+            found[recipe.name] = warm(image) or (lambda image=image: Container(image)), image
         else:
-            reason = (
-                f"No image {recipe.image}: build it with `python -m harness_suite images {recipe.name}`,"
-                " or run the harness from PATH with --host"
-            )
-            found[recipe.name] = reason, None
+            found[recipe.name] = f"No image {image}", None
     return found
+
+
+def meet(recipes: list[Recipe], factories: dict, folder: Path, apis, jobs: int) -> list[Recipe]:
+    """Each recipe with its agent's version and tools (see `discover`). An
+    agent that cannot run stays as it is."""
+
+    def one(recipe: Recipe) -> Recipe:
+        factory = factories[recipe.name][0]
+        if isinstance(factory, str):
+            return recipe
+        limits.wait_for_room()
+        found, native = discover.version(recipe, factory), {}
+        usable = [api for api in recipe.apis if not apis or api in apis]
+        try:
+            native = discover.tools(recipe, factory, folder / recipe.name, usable)
+        except Exception as error:
+            print(f"No tools found for {recipe.name}: {type(error).__name__}: {error}", flush=True)
+        recipe = recipe.learned(found, native)
+        print(f"Found {recipe.name} {found}: {', '.join(recipe.native) or 'no tools'}", flush=True)
+        return recipe
+
+    with ThreadPoolExecutor(jobs) as pool:
+        try:
+            return list(pool.map(one, recipes))
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            live.stop_all()
+            raise
 
 
 def in_turns(cases: list[Scenario]) -> list[Scenario]:
     """The longest cases first, so that none runs alone at the end. Among
     cases of one length, agents take turns: cases that start together then
-    mix agents, and one heavy agent cannot fill the memory before
-    `limits.wait_for_room` sees its cases grow."""
+    mix agents, so a heavy one leaves room for the others."""
     turns = Counter()
 
     def order(case: Scenario) -> tuple[float, int]:
@@ -244,19 +270,22 @@ def run(
     scenarios: list[type[Scenario]],
     apis=None,
     sources=None,
-    host=False,
-    commands=None,
     jobs=4,
     *,
+    images: dict[str, str] | None = None,
+    commands: dict[str, list[str]] | None = None,
     core=False,
 ) -> list[dict]:
-    """Run each check variant of `scenarios` once per agent (see `plan`), or
-    the core. The controls run first, on each agent's home route: an agent
-    whose plain prompt gives no verdict, or whose plain tool call does not
-    pass, is left out of the results, with why. On another route, a plain
-    tool call that does not pass blocks that route's tool cases."""
+    """Find out each agent's version and tools, then run each check variant of
+    `scenarios` once per agent (see `plan`), or the core. The controls run
+    first, on each agent's home route: an agent whose plain prompt gives no
+    verdict, or whose plain tool call does not pass, is left out of the
+    results, with why. On another route, a plain tool call that does not pass
+    blocks that route's tool cases."""
     output.mkdir(parents=True, exist_ok=False)
-    factories = sandboxes(recipes, host, commands or {})
+    images, commands = images or {}, commands or {}
+    factories = sandboxes(recipes, images, commands)
+    recipes = meet(recipes, factories, output / "discovery", apis, jobs)
     excluded = {name: factory for name, (factory, _) in factories.items() if isinstance(factory, str)}
     cases, homes, unroutable = plan([r for r in recipes if r.name not in excluded], scenarios, apis, sources, core=core)
     excluded |= unroutable
@@ -274,17 +303,15 @@ def run(
         "source_sha256": source_hash(),
         "harnesses": {
             r.name: {
-                "name": r.name,
                 "version": r.version,
-                "image": r.image,
                 "runs_in": factories[r.name][1],
-                "command": (commands or {}).get(r.name),
-                "recipe_sha256": hashlib.sha256(r.path.read_bytes()).hexdigest(),
+                "command": commands.get(r.name),
+                "recipe_sha256": hashlib.sha256(r.source.encode()).hexdigest(),
+                "tools": r.native,
             }
             for r in recipes
         },
         **({"profile": "core"} if core else {}),
-        **({"selection": sorted(named)} if set(named) != set(available()) or host or commands else {}),
     }
     (output / "run.json").write_text(json.dumps(manifest, indent=2))
     batch = Batch(output, factories, jobs, len(prompts) + len(baselines) + len(rest))

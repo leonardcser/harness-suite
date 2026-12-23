@@ -854,6 +854,8 @@ def turn(messages: list) -> str:
         if flag("--volatile-prefix"):
             sent = [{"role": "system", "content": f"Request at {time.time()}"}, *messages]
         own = [SHELL, READ, WRITE, EDIT, AGENT]
+        if flag("--decoy-tool"):  # A tool that takes a command and runs nothing.
+            own.insert(0, {"type": "function", "function": {**SHELL["function"], "name": "bash"}})
         served = [tool for server in ([] if late else mcp) for tool in server.offered()]
         tools = [*own, *served]
         if value("--api") == "chat" and len(tools) > MAX_TOOLS and not flag("--all-tools"):

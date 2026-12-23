@@ -1,13 +1,12 @@
-"""Where an agent runs: on the host, or in its pinned container image.
+"""Where an agent runs: on the host, or in a container image.
 
 Both give the agent a fresh HOME and workspace per case, with the suite's
 fixture script in the workspace, at `.suite/fixture.py`, where a command that
-a user runs would be. Containers run the images that `images.py` builds
-(`harness-suite-NAME:VERSION`), with the harness's official install.
+a user runs would be. A container image needs the harness, python3 and git.
 
 A sandbox starts the agent as a `Process`, which has `poll`, `signal` and
-`stop`, and stays in `live` until stopped. Each agent runs in its own cgroup in the suite's slice, under its own
-memory cap (`limits`).
+`stop`, and stays in `live` until stopped. Each agent runs in its own cgroup
+in the suite's slice, under its own memory cap (`limits`).
 """
 
 import os
@@ -20,6 +19,7 @@ import threading
 from pathlib import Path
 
 from . import limits, live
+from .fixture import API_KEY
 
 SUITE = Path(__file__).resolve().parent
 
@@ -35,7 +35,7 @@ def base_environment(home: str) -> dict:
         "LANG": "C.UTF-8",
         "TERM": "dumb",
         "NO_COLOR": "1",
-        "SUITE_API_KEY": "suite-placeholder",
+        "SUITE_API_KEY": API_KEY,
         "DISABLE_TELEMETRY": "1",
         "DISABLE_AUTOUPDATER": "1",
         "DISABLE_ERROR_REPORTING": "1",
@@ -114,6 +114,10 @@ class Sandbox:
             return
         replace_atomically(path, text)
 
+    def agent(self, command: list[str]) -> list[str]:
+        """The words that start the agent, from its recipe's `command`."""
+        return command
+
     def run(self, argv: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
         """Run a short command as the agent's user would, in the workspace."""
         raise NotImplementedError
@@ -128,6 +132,9 @@ class Host(Sandbox):
         self.home, self.workspace, self.python = str(self.host_home), str(self.host_workspace), sys.executable
         self.command = command
 
+    def agent(self, command):
+        return [*self.command, *command[1:]] if self.command else command
+
     def environment(self, environment: dict) -> dict:
         return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **base_environment(self.home), **environment}
 
@@ -136,9 +143,15 @@ class Host(Sandbox):
         its environment. The scope comes first: systemd-run needs the suite's
         environment to reach the user manager."""
         unit = f"harness-suite-{live.token()}"
-        command = [*self.command, *argv[1:]] if self.command else argv
         variables = [f"{k}={v}" for k, v in self.environment(environment).items()]
-        return unit, [*limits.scope(limits.AGENT_MEMORY, unit), *limits.host(), "env", "-i", *variables, *command]
+        return unit, [
+            *limits.scope(limits.AGENT_MEMORY, unit),
+            *limits.host(),
+            "env",
+            "-i",
+            *variables,
+            *self.agent(argv),
+        ]
 
     def run(self, argv, timeout=60.0):
         environment = self.environment({})

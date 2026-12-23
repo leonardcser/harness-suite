@@ -57,7 +57,9 @@ def requirement(scenario: Scenario) -> Outcome | None:
         feature = {"mcp": "mcp-stdio", "native": "shell"}[scenario.source]
         if reason := recipe.lacks(feature):
             return unsupported(detail=reason)
-        return not_configured(f"The recipe configures no {scenario.source} tool")
+        if scenario.source == "native":
+            return not_configured("No shell tool was found")
+        return not_configured("The recipe configures no MCP server")
     if tools and scenario.source == "mcp":
         for transport in dict.fromkeys(server.transport for server in scenario.servers()):
             support = recipe.transport(transport)
@@ -69,7 +71,7 @@ def requirement(scenario: Scenario) -> Outcome | None:
         if kind not in recipe.native:
             if reason := recipe.lacks(kind):
                 return unsupported(detail=reason)
-            return not_configured(f"The recipe binds no native {kind} tool")
+            return not_configured(f"No {kind} tool was found")
     for feature in scenario.features:
         if reason := recipe.lacks(feature):
             return unsupported(detail=reason)

@@ -13,7 +13,8 @@
 The suite plays the model provider. It serves a scripted model over the real
 wire APIs (OpenAI Chat, OpenAI Responses, Anthropic Messages), gives the agent
 one tool, and watches what comes back: the requests it sends and the tool calls
-it runs. It never reads the agent's logs or source.
+it runs. It never reads the agent's logs or source, and it needs no changes when
+an agent changes.
 
 Each check is a rule at one level:
 
@@ -29,28 +30,42 @@ runs the same versions twice. A disagreement is unstable, not a score.
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/) and Python 3.11+. For the pinned
-images, also podman.
+You need Linux and [uv](https://docs.astral.sh/uv/). Give the suite the command
+that starts your agent:
 
 ```sh
-uv run python -m harness_suite harnesses                 # the agents it knows
-uv run python -m harness_suite run --harness pi         # the core checks, in a minute
-uv run python -m harness_suite report results/RUN --details
+uv tool install git+https://github.com/leonardcser/harness-suite
+harness-suite run --start 'my-agent --print'
 ```
 
-## Test your own agent
+The agent gets its prompt on stdin, or where the command says `${prompt}` or
+`${prompt_file}`. It finds the provider in `OPENAI_BASE_URL`, `OPENAI_API_KEY`
+and `OPENAI_MODEL`, or in the same `ANTHROPIC_` names with `--api anthropic`.
 
-Write a recipe: one TOML file that tells the suite how to start the agent and
-point it at a provider URL. Then run it.
+The suite reads the agent's version from `--version`. It finds the agent's shell
+and file tools itself: it calls what the agent offers the model, and keeps what
+has the right effect.
+
+## Test more of an agent
+
+A recipe is one TOML file that you keep with your agent. It says how to set the
+provider in a config file, connect an MCP server, continue a session or choose an
+effort. Each part turns on more checks. All of them are optional.
 
 ```sh
-uv run python -m harness_suite run --harness path/to/mine.toml
+harness-suite run --harness my-agent.toml              # the core checks, in a minute
+harness-suite run --harness my-agent.toml --check all
+harness-suite report results/RUN --details
 ```
+
+The suite knows no agent by name. The recipes behind the
+[published results](https://leonardcser.github.io/harness-lab/suite/) are in
+[harness-lab](https://github.com/leonardcser/harness-lab/tree/main/harnesses).
 
 ## Docs
 
 - [Run the suite](docs/running.md): options, limits and saved evidence
-- [Add a harness](docs/recipes.md): the recipe format
+- [Write a recipe](docs/recipes.md): the format
 - [Reading the results](docs/results.md): gaps, fails, unsupported and not
   measured
 - [How it works](docs/internals.md): provider, scenarios and development

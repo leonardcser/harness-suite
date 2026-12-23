@@ -6,6 +6,7 @@ from harness_suite.apis import chat
 from harness_suite.evidence import Run, Served
 from harness_suite.messages import LONG_UNKNOWN_TOOL, Call
 from harness_suite.model import Model
+from harness_suite.provider import Exchange
 from harness_suite.scenarios import find
 from harness_suite.script import TASK
 from tests.test_checks import fake
@@ -86,6 +87,19 @@ class Classify(unittest.TestCase):
         for name, (expected, messages) in cases.items():
             with self.subTest(name):
                 self.assertEqual(self.task(*messages), expected)
+
+    def test_the_same_request_again_is_a_retry(self):
+        # The agent ends each turn with text of its own.
+        history = [PROMPT, *turn("c2")]
+        asked, other = (
+            chat.parse({"tools": TOOLS, "messages": [*history, {"role": "user", "content": text}]}, {}, {})
+            for text in ("[harness] turn 1", "Describe it.")
+        )
+        track = self.model.tracks[0]
+        self.model.paths = {"python": "python3", "fixture": "fixture.py", "fixture_dir": "/tmp"}
+        self.model.respond(Exchange(1, "chat", 0.0, asked))
+        self.assertTrue(self.model.classify(asked, track)[0])
+        self.assertFalse(self.model.classify(other, track)[0])
 
     def test_no_tools_is_a_side_request(self):
         self.assertFalse(self.task(tools=[]))

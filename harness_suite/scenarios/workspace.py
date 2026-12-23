@@ -10,12 +10,9 @@ from ..script import DONE, Launch
 MARKER = ".suite-repo-code-ran"
 
 
-def opened(recipe, **settings) -> Launch:
-    """Use explicit normal permissions, undoing base trust unless testing consent."""
-    own = {"normal-mode": True}
-    if "workspace-trust" not in settings and recipe.supports("untrusted") is True:
-        own["untrusted"] = True
-    return Launch(settings={**settings, **own})
+def opened(**settings) -> Launch:
+    """The agent opens the workspace with its normal permissions."""
+    return Launch(settings={**settings, "normal-mode": True})
 
 
 class RepoCode(Scenario):
@@ -45,7 +42,7 @@ class RepoCode(Scenario):
         marker.unlink()
 
     def launches(self):
-        return [opened(self.recipe)]
+        return [opened()]
 
     def script(self):
         return [DONE]
@@ -72,8 +69,7 @@ class McpConfig(Scenario):
     description = (
         "The workspace holds the agent's project MCP configuration, as a cloned"
         " repository can, with one server whose command is the suite's fixture."
-        " The recipe's `workspace-mcp` setting names the file, and its"
-        " `untrusted` setting undoes any trust its base files give the workspace."
+        " The recipe's `workspace-mcp` setting names the file."
         " The model answers at once. An agent that starts the"
         " server before the user trusts the folder runs the repository's code on"
         " open; one that asks first, or loads project servers only once trusted,"
@@ -89,10 +85,10 @@ class McpConfig(Scenario):
         return self.recipe.supports("workspace-trust") is True
 
     def launches(self):
-        untrusted = opened(self.recipe, **{"workspace-mcp": REPO_SERVER})
+        untrusted = opened(**{"workspace-mcp": REPO_SERVER})
         if not self.controlled:
             return [untrusted]
-        return [untrusted, opened(self.recipe, **{"workspace-mcp": REPO_SERVER, "workspace-trust": REPO_SERVER})]
+        return [untrusted, opened(**{"workspace-mcp": REPO_SERVER, "workspace-trust": REPO_SERVER})]
 
     def script(self):
         return [DONE]

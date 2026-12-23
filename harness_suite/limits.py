@@ -13,6 +13,7 @@ import functools
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -111,6 +112,7 @@ def enter() -> None:
 
 
 TYPICAL_AGENT = 1024**3  # Bytes a running agent uses, with room to spare: most use half.
+GROWTH = 5.0  # Seconds in which a new agent may not hold its memory yet.
 MEMORY_START = 0.6  # Share of the slice's cap that agents may use when a case starts.
 CPU_STALL = 0.3  # Share of time some task waits for a core, above which no case starts.
 CPU_SAMPLE = 0.25  # Seconds between the checks of `wait_for_room`.
@@ -182,15 +184,25 @@ def slice_ooms() -> int:
         return 0
 
 
-def memory_full() -> bool:
-    """Whether another agent would take the slice past `MEMORY_START` of its cap."""
+def memory_full(growing: int) -> bool:
+    """Whether another agent would take the slice past `MEMORY_START` of its
+    cap, once the `growing` agents that just started hold what most use."""
     memory = slice_memory()
-    return bool(memory) and memory[0] + TYPICAL_AGENT > MEMORY_START * memory[1]
+    return bool(memory) and memory[0] + growing * TYPICAL_AGENT // 2 + TYPICAL_AGENT > MEMORY_START * memory[1]
+
+
+_starts: list[float] = []  # When the newest agents started.
+_starting = threading.Lock()
 
 
 def wait_for_room() -> None:
     """Wait until another agent fits: in the slice's memory, and on the cores.
     Busy cores are fine; an agent that waits for one can miss input and time
     out. Where the kernel does not say, there is room."""
-    while memory_full() or cpu_pressure() >= CPU_STALL:
-        time.sleep(CPU_SAMPLE)
+    with _starting:
+        while True:
+            _starts[:] = [start for start in _starts if time.monotonic() - start < GROWTH]
+            if not memory_full(len(_starts)) and cpu_pressure() < CPU_STALL:
+                break
+            time.sleep(CPU_SAMPLE)
+        _starts.append(time.monotonic())

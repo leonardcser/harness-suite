@@ -93,7 +93,8 @@ class Growing(Scenario):
         return super().fits() and not (self.variant == "images" and self.source != "mcp")
 
     def launches(self):
-        return [Launch(prompt=PROMPT + "\n" + FACT + " (keep this fact).")]
+        prompt = f"{PROMPT}\n{FACT} (keep this fact)."
+        return [Launch(prompt=prompt, settings=self.recipe.trust)]
 
     def files(self):
         return dict.fromkeys(self.recipe.instructions, RULES)
@@ -227,7 +228,8 @@ class ResumeCompacted(Growing):
     needs = ("continue",)
 
     def launches(self):
-        return [*super().launches(), Launch(prompt=f"{PROMPT}\nSUITE_TURN_TWO", resume=True)]
+        second = Launch(prompt=f"{PROMPT}\nSUITE_TURN_TWO", settings=self.recipe.trust, resume=True)
+        return [*super().launches(), second]
 
     def script(self):
         return [*super().script(), say("SUITE_SECOND_DONE")]
@@ -290,6 +292,9 @@ class InstructionsNested(Scenario):
             return "The recipe names no instructions file"
         return None
 
+    def launches(self):
+        return [Launch(settings=self.recipe.trust)]
+
     def files(self):
         name = self.recipe.instructions[0]
         return {
@@ -330,6 +335,9 @@ class InstructionsLarge(Scenario):
         if not self.recipe.instructions:
             return "The recipe names no instructions file"
         return None
+
+    def launches(self):
+        return [Launch(settings=self.recipe.trust)]
 
     def files(self):
         line = "- Prefer clear names, small functions and tests for every change.\n"

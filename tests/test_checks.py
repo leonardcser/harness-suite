@@ -25,7 +25,7 @@ def fake(*defects: str) -> recipe.Recipe:
     data = copy.deepcopy(clean.data)
     data["command"] = [sys.executable, str(FAKE)]
     data["args"] += defects
-    return recipe.Recipe(clean.path, data)
+    return recipe.Recipe(clean.source, data)
 
 
 def results(
@@ -256,7 +256,6 @@ class EveryCase(unittest.TestCase):
                     scenarios,
                     apis=[api],
                     sources=[source],
-                    host=True,
                     jobs=FAKE_JOBS,
                 )
 
@@ -295,9 +294,9 @@ class IdleAgent(unittest.TestCase):
             with self.subTest(command[0]), tempfile.TemporaryDirectory() as folder:
                 data = copy.deepcopy(clean.data)
                 data["command"] = command
-                idle = recipe.Recipe(clean.path, data)
+                idle = recipe.Recipe(clean.source, data)
                 cases, _, _ = runner.plan([idle], scenarios)
-                batch = runner.Batch(Path(folder), runner.sandboxes([idle], True, {}), FAKE_JOBS, len(cases))
+                batch = runner.Batch(Path(folder), runner.sandboxes([idle], {}, {}), FAKE_JOBS, len(cases))
                 with redirect_stdout(io.StringIO()), mock.patch.object(limits, "cpu_pressure", return_value=0):
                     rows = batch.run(cases)
                 batch.close()
@@ -344,7 +343,7 @@ class CaseSelection(unittest.TestCase):
     def test_an_agent_without_tools_has_no_home(self):
         data = copy.deepcopy(fake().data)
         del data["mcp"], data["native"]
-        cases, homes, excluded = runner.plan([recipe.Recipe(fake().path, data)], all_scenarios())
+        cases, homes, excluded = runner.plan([recipe.Recipe(fake().source, data)], all_scenarios())
         self.assertEqual((cases, homes), ([], {}))
         self.assertIn("fake", excluded)
 
