@@ -20,5 +20,9 @@ dev = [
 requires = ["uv_build>=0.13.0,<0.14"]
 build-backend = "uv_build"
 
+[tool.uv]
+# Packages at least this old, on every machine, whatever its own uv config
+exclude-newer = "7 days"
+
 [tool.uv.build-backend]
 module-root = ""
