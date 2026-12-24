@@ -71,6 +71,12 @@ class Step:
             or self.stop in INCOMPLETE
         )
 
+    @property
+    def broken(self) -> bool:
+        """The agent may ask again: the stream is faulty, or a call is one it
+        cannot run."""
+        return self.faulty or any(u.broken or u.name or u.arguments is not None for u in self.uses)
+
 
 # Stop reasons of a reply that is not whole: the output limit, a failed
 # stream (Chat's `error`), or Anthropic's `model_context_window_exceeded`.

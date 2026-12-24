@@ -4,11 +4,11 @@ import unittest
 
 from harness_suite.apis import chat
 from harness_suite.evidence import Run, Served
-from harness_suite.messages import LONG_UNKNOWN_TOOL, Call
+from harness_suite.messages import LONG_UNKNOWN_TOOL, Call, Stream
 from harness_suite.model import Model
 from harness_suite.provider import Exchange
 from harness_suite.scenarios import find
-from harness_suite.script import TASK
+from harness_suite.script import TASK, use
 from tests.test_checks import fake
 
 TOOLS = [{"type": "function", "function": {"name": "shell", "parameters": {"type": "object"}}}]
@@ -88,7 +88,7 @@ class Classify(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.task(*messages), expected)
 
-    def test_the_same_request_again_is_a_retry(self):
+    def test_the_same_request_again(self):
         # The agent ends each turn with text of its own.
         history = [PROMPT, *turn("c2")]
         asked, other = (
@@ -97,9 +97,13 @@ class Classify(unittest.TestCase):
         )
         track = self.model.tracks[0]
         self.model.paths = {"python": "python3", "fixture": "fixture.py", "fixture_dir": "/tmp"}
-        self.model.respond(Exchange(1, "chat", 0.0, asked))
-        self.assertTrue(self.model.classify(asked, track)[0])
+        self.assertTrue(self.model.respond(Exchange(1, "chat", 0.0, asked)).calls)
         self.assertFalse(self.model.classify(other, track)[0])
+        with self.subTest("after a whole call, it wants text"):
+            self.assertFalse(self.model.classify(asked, track)[0])
+        with self.subTest("after a broken stream, it is a retry"):
+            track.steps[track.pending.step] = use("text", stream=Stream(drop_terminal=True))
+            self.assertTrue(self.model.classify(asked, track)[0])
 
     def test_no_tools_is_a_side_request(self):
         self.assertFalse(self.task(tools=[]))

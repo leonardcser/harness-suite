@@ -105,6 +105,10 @@ class Model:
         # An agent may end each turn with text of its own, so only the whole
         # request tells a retry from a new instruction.
         if (request.system, request.messages) == track.asked:
+            # The agent got a whole call and asks again, with an instruction
+            # after the results: it cannot use a call, only text.
+            if track.pending and not track.steps[track.pending.step].broken and last.of(Result) and last.text.strip():
+                return False, "the same instruction again after a whole call"
             return True, "the last task request again"
         # The model's reply broke off, and the agent keeps what came and asks
         # the model to go on: with the kept text last, or with a message after it.
